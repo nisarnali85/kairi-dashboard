@@ -268,7 +268,27 @@ function pICT(){const T=D.trades,tk={};(D.bias||[]).filter(b=>b.event==="entry")
   ${last?`<div class="concl">Bias now: <b>${esc(last.bias==="none"?"none":last.bias+" (set by "+last.ruling_tf+")")}</b></div>`:""}</div>
  <div class="grid g2 mt"><div class="paper"><h3>Trading with or against the bias</h3><p class="sub">Trades opened from version 2.23 on</p>${ph(w=>hbars(bRows,{fmt:fmt$,left:120},w))}</div>
   <div class="paper"><h3>Sessions (kill zones)</h3><p class="sub">Your time in winter: Asian 06\u201310, London 12\u201315, New York 17\u201322</p>${ph(w=>hbars(sRows,{fmt:fmt$},w))}</div></div>`}
-const PAGES={Dashboard:["\u25a6",pDashboard],Trades:["\u2261",pTrades],Arrows:["\u2197",pArrows],"What we're learning":["\u2605",pLearning],"ICT view":["\u25ce",pICT]};
+function pGuide(){const st=(D.story||[]);const fin=st.filter(x=>x.ended&&!/still on|stopped/.test(x.ended));
+ const typ=k=>{const a=fin.filter(x=>x.type===k),v=a.filter(x=>x.ended==="vanished").length,l=a.map(x=>+x.drawn_late_candles).filter(x=>!isNaN(x)).sort((p,q)=>p-q);
+  const pic=st.slice().reverse().map(x=>x.type===k?(x.picture||"").split(" ").find(q=>/appear/.test(q)):null).find(Boolean);
+  const tr=D.trades.filter(t=>(k==="MainArrow"?/^Main/:/^Minor/).test(t.type)),s2=stats(tr);
+  return{n:a.length,v,med:l.length?l[Math.floor(l.length/2)]:null,pic,s:s2}};
+ const M=typ("MainArrow"),N=typ("MinorArrow");const pan=st.slice().reverse().map(x=>(x.picture||"").split(" ").find(q=>/\.png$/.test(q))).find(Boolean);
+ const card=(title,what,looks,bot,o)=>`<div class="paper"><h3>${title}</h3><p class="sub">${looks}</p><p style="margin:0 0 10px">${what}</p><div class="concl"><b>Bot:</b> ${bot}</div>${o?`<div class="grid g3 mt" style="gap:10px">
+  <div class="kpi"><div class="lab">Finished arrows</div><div class="val" style="font-size:22px">${o.n}</div></div>
+  <div class="kpi"><div class="lab">Deleted by Kairi later</div><div class="val" style="font-size:22px">${o.n?Math.round(100*o.v/o.n)+"%":"-"}</div><div class="foot"><span>${o.v} of ${o.n}</span></div></div>
+  <div class="kpi"><div class="lab">Drawn late (typical)</div><div class="val" style="font-size:22px">${o.med!=null?o.med+" candles":"-"}</div></div></div>
+  <div class="concl">Trades from this arrow: <b>${o.s.n}</b>, won ${o.s.w}, net <b class="${pc(o.s.net)}">${fmt$(o.s.net)}</b>, average ${fmtX(o.s.avgR)}\u00d7 risk</div>`:""}${o&&o.pic?`<p style="margin:12px 0 0"><button class="picbtn" data-shot="${esc(o.pic)}">See the newest real example</button></p>`:""}</div>`;
+ return `<div class="pagehead"><h2>Arrow guide</h2><p>Every kind of arrow and marker Kairi draws, what it means, and what the bot does with it. Numbers update live.</p></div>
+ <div class="grid g2">
+ ${card("1 \u00b7 Main arrow \u2191 / \u2193","The <b>main signal</b>: Kairi sees a turn of the big structure. Blue up = BUY, red down = SELL.","Big arrow under a low (BUY) or above a high (SELL)","traded (Main). Kairi WAITING \u2192 limit or stop at Kairi's entry; Kairi ACTIVE \u2192 market; no Kairi plan \u2192 market with the bot's own SL/TP.",M)}
+ ${card("2 \u00b7 Minor (continuation) arrow \u2191 / \u2193","A <b>continuation signal</b>: the trend goes on after a small pullback.","Smaller arrow, in the trend's direction","traded (Minor), same rules as the Main arrow.",N)}
+ ${card("3 \u00b7 Small dots","The <b>small swing highs and lows</b> of Kairi's structure, joined by dotted zig-zag lines.","Small dots on candle highs/lows","recorded only, never traded.",null)}
+ ${card("4 \u00b7 Major swings","The <b>big swing highs and lows</b>. They make Kairi's \u201cLast Major High / Last Major Low\u201d lines.","Major swing markers + major zig-zag lines","recorded; used as structure (stop ideas), never traded.",null)}
+ ${card("5 \u00b7 Info box, square and circle","Kairi's <b>card for its newest Main arrow</b>: \u201cGUARDEER KAIRI // BUY 3634.763 \u00b7 AGE 0H 10M \u00b7 ANCHOR DELTA +883P\u201d = the arrow's price, its age, and how far the price has moved. The square marks the turn candle; the circle animates the active arrow.","Box at the top, square on the turn candle, glowing circle","painted (a picture), so it can't be read as text \u2014 it is in every chart picture.",null)}
+ ${card("6 \u00b7 Plan lines and panel (not arrows)","<b>Plan lines</b>: Kairi's entry, SL and TP. <b>Waiting</b> = Kairi waits for the price to reach its entry; <b>Active</b> = Kairi is in the trade. The <b>panel</b> says Scanning / Waiting / MAIN BUY active / SL hit.","Horizontal lines with ENTRY / SL / TP, panel top-left","decides HOW to enter: Waiting \u2192 limit/stop, Active \u2192 market. The panel story is recorded.",null)}
+ </div>${pan?`<p class="note" style="color:var(--text-2);margin-top:12px">Dots, swings and the info box are visible in any chart picture, e.g. <button class="picbtn" data-shot="${esc(pan)}">open a recent picture</button></p>`:""}`}
+const PAGES={Dashboard:["\u25a6",pDashboard],Trades:["\u2261",pTrades],Arrows:["\u2197",pArrows],"Arrow guide":["\u2139",pGuide],"What we're learning":["\u2605",pLearning],"ICT view":["\u25ce",pICT]};
 
 // ---------- render + events ----------
 function render(){PEND=[];OPENMENU=null;document.getElementById("view").innerHTML=PAGES[PAGE][1]();drawCharts();
