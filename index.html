@@ -12,7 +12,7 @@
  --bg:#f5f7fa;--paper:#ffffff;--paper-2:#f8fafc;--line:rgba(0,0,0,.10);--grid:#eef0f3;--hover:rgba(0,0,0,.04);
  --text:#1a1d21;--text-2:#5f6670;--text-3:#8a919b;
  --primary:#1976d2;--primary-soft:rgba(25,118,210,.10);
- --pos:#257de0;--neg:#ec4647;--good:#0aac23;--critical:#dc3c3d;
+ --pos:#257de0;--neg:#ec4647;--good:#0aac23;--warning:#fab219;--critical:#dc3c3d;
  --shadow:0 1px 3px rgba(0,0,0,.06),0 1px 2px rgba(0,0,0,.04);--side:240px}
 @media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])){color-scheme:dark;
  --bg:#0f1114;--paper:#181b20;--paper-2:#1f232a;--line:rgba(255,255,255,.10);--grid:#262a31;--hover:rgba(255,255,255,.05);
@@ -28,7 +28,8 @@ button,input{font:inherit;color:inherit}
 /* app bar + drawer */
 .appbar{position:sticky;top:0;z-index:10;height:56px;display:flex;align-items:center;gap:12px;padding:0 16px;background:var(--paper);border-bottom:1px solid var(--line)}
 .appbar h1{font-size:18px;font-weight:500;margin:0}.appbar .sp{flex:1}.status{font-size:12px;color:var(--text-2);display:flex;align-items:center;gap:8px}
-.livedot{width:9px;height:9px;border-radius:50%;background:var(--good)}
+.livedot{width:9px;height:9px;border-radius:50%;flex:none;background:var(--good)}
+.appbar h1{white-space:nowrap}@media (max-width:600px){.appbar h1{font-size:16px}.status{font-size:11px;line-height:1.3}#upl{display:none}}
 .menubtn{display:none;border:0;background:none;width:40px;height:40px;border-radius:50%;cursor:pointer;font-size:20px}
 .menubtn:hover{background:var(--hover)}
 .layout{display:flex}
@@ -106,7 +107,7 @@ svg{display:block;max-width:100%;overflow:visible}
 <div class="tip" id="tip" hidden></div>
 
 <div id="app" hidden>
- <header class="appbar"><button class="menubtn" id="menubtn" aria-label="Menu">&#9776;</button><h1>Kairi auto-trader</h1><span class="sp"></span><span class="status"><span class="livedot" id="livedot"></span><span id="upd"></span></span></header>
+ <header class="appbar"><button class="menubtn" id="menubtn" aria-label="Menu">&#9776;</button><h1>Kairi auto-trader</h1><span class="sp"></span><span class="status"><span class="livedot" id="livedot"></span><span><span id="upd"></span><span id="upl"></span></span></span></header>
  <div class="layout">
   <nav class="drawer" id="drawer"></nav><div class="scrim" id="scrim"></div>
   <main id="view"></main>
@@ -133,6 +134,7 @@ function t2d(s){const m=(s||"").match(/(\d{4})\.(\d\d)\.(\d\d) (\d\d):(\d\d)(?::
 function nthSun(y,mo,n,h){const d=new Date(Date.UTC(y,mo,1));return Date.UTC(y,mo,1+(7-d.getUTCDay())%7+7*(n-1),h)}
 function session(s){const d=t2d(s);if(!d)return"";const y=d.getUTCFullYear();const dst=d>=nthSun(y,2,2,7)&&d<nthSun(y,10,1,6);const h=new Date(d-(dst?4:5)*3600e3).getUTCHours();return h>=20?"Asian":(h>=2&&h<5?"London":(h>=7&&h<12?"New York":"Outside"))}
 const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function pktD(d){if(!d||isNaN(d))return"";const k=new Date(+d+5*3600e3);return String(k.getUTCHours()).padStart(2,"0")+":"+String(k.getUTCMinutes()).padStart(2,"0")}
 function pkt(s){const d=t2d(s);if(!d)return s||"";const k=new Date(+d+5*3600e3);return k.getUTCDate()+" "+MON[k.getUTCMonth()]+" "+String(k.getUTCHours()).padStart(2,"0")+":"+String(k.getUTCMinutes()).padStart(2,"0")}
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmt$=v=>(v>=0?"+":"\u2212")+"$"+Math.abs(v).toFixed(2);
@@ -316,15 +318,34 @@ let RT=0;addEventListener("resize",()=>{clearTimeout(RT);RT=setTimeout(()=>{if(!
 // ---------- start ----------
 async function tryKey(k){KEY=(k||"").trim();if(!KEY)return"Paste the key";
  try{const r=await api("mt5",false);if(r.status===401)return"Key refused (wrong or expired)";if(r.status===403||r.status===404)return"This key cannot read "+REPO+" (Contents: Read-only on kairi-data)";if(!r.ok)return"GitHub answered "+r.status+", try again";FILES=(await r.json()).map(f=>f.name);return""}catch(e){return"No connection to GitHub"}}
-async function load(){const pick=p=>FILES.filter(f=>f.startsWith(p)&&f.endsWith(".csv")),many=async l=>(await Promise.all(l.map(csv))).flat();
- [D.trades,D.signals,D.entries,D.runs]=await Promise.all(["KairiTrades.csv","KairiSignals2.csv","KairiEntries.csv","KairiRuns.csv"].map(csv));
- [D.story,D.bias]=await Promise.all([many(pick("KairiArrowStory_")),many(pick("KairiBias_"))]);
- const lr=D.runs.slice(-1)[0]||{},age=(Date.now()-(t2d(lr.server_time)||0))/6e4;
- document.getElementById("livedot").style.background=age<40?"var(--good)":"var(--critical)";
- document.getElementById("upd").textContent=age<40?"Bot running \u00b7 "+pkt(lr.server_time):"Bot not seen for "+Math.round(age/60)+" h";
- document.getElementById("drawer").innerHTML=Object.entries(PAGES).map(([k,[ic]])=>`<button data-p="${esc(k)}"><span class="ico">${ic}</span>${esc(k)}</button>`).join("")+`<div class="foot">Live from your private data. The bot uploads about every 30 minutes. Times are your time (Pakistan).<br><br><a href="#" id="out">Remove key from this browser</a></div>`;
+// Status: newest heartbeat row the bot wrote (KairiRuns) + the last time anything reached GitHub. The bot sends one
+// file per check, so data in GitHub is normally 0-35 minutes old (2.25 sends the heartbeat first; 2.24 up to ~60).
+async function lastUpload(){try{const r=await fetch("https://api.github.com/repos/"+REPO+"/commits?per_page=1",{headers:{"Authorization":"Bearer "+KEY,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"},cache:"no-store"});if(!r.ok)return null;const j=await r.json();return j[0]?new Date(j[0].commit.committer.date):null}catch(e){return null}}
+async function getData(){const pick=p=>FILES.filter(f=>f.startsWith(p)&&f.endsWith(".csv")),many=async l=>(await Promise.all(l.map(csv))).flat();
+ const [a,b,up]=await Promise.all([Promise.all(["KairiTrades.csv","KairiSignals2.csv","KairiEntries.csv","KairiRuns.csv"].map(csv)),Promise.all([many(pick("KairiArrowStory_")),many(pick("KairiBias_"))]),lastUpload()]);
+ if(!a[3].length&&D.runs&&D.runs.length)return false;           // a failed read: keep what is on screen
+ [D.trades,D.signals,D.entries,D.runs]=a;[D.story,D.bias]=b;D.upload=up;D.loaded=new Date();return true}
+function showStatus(){const lr=D.runs.slice(-1)[0]||{},hb=t2d(lr.server_time),age=hb?(Date.now()-hb)/6e4:1e9;
+ const col=age<=75?"--good":(age<=120?"--warning":"--critical");
+ document.getElementById("upl").textContent=D.upload?" \u00b7 last upload "+pktD(D.upload):"";
+ const h=Math.floor(age/60),m=Math.round(age%60),ago=h?h+" h "+m+" min":m+" min";
+ document.getElementById("livedot").style.background="var("+col+")";
+ document.getElementById("upd").textContent=!hb?"No data from the bot yet":(age<=75?"Bot running \u00b7 newest data "+pkt(lr.server_time):(age<=120?"Upload late \u00b7 data "+ago+" old":"Bot not seen for "+ago+" \u2014 check MT5"));
+ document.getElementById("upd").title="Uploads about every 30 minutes. Page checked "+pktD(D.loaded)+" (your time); it re-checks every 5 minutes."}
+// re-read every 5 minutes while the page is open; page, filters, search and scroll stay; not while a menu, picture or search box is in use
+async function refresh(){if(document.hidden||!KEY)return;
+ const busy=()=>!document.getElementById("shot").hidden||document.querySelector(".fmenu")||(document.activeElement&&document.activeElement.matches("input"));
+ if(busy())return;
+ try{const r=await api("mt5",false);if(r.ok)FILES=(await r.json()).map(f=>f.name)}catch(e){}
+ if(!(await getData())||busy())return;showStatus();
+ const open=[...document.querySelectorAll("tr[data-det]:not([hidden])")].map(x=>x.dataset.det),y=scrollY;
+ render();open.forEach(k=>{const d=document.querySelector(`tr[data-det="${k}"]`);if(d)d.hidden=false});scrollTo(0,y)}
+let RF=0;function autoRefresh(){clearInterval(RF);RF=setInterval(refresh,5*60e3);
+ document.addEventListener("visibilitychange",()=>{if(!document.hidden&&D.loaded&&Date.now()-D.loaded>5*60e3)refresh()})}
+async function load(){await getData();showStatus();
+ document.getElementById("drawer").innerHTML=Object.entries(PAGES).map(([k,[ic]])=>`<button data-p="${esc(k)}"><span class="ico">${ic}</span>${esc(k)}</button>`).join("")+`<div class="foot">Live from your private data. The bot uploads about every 30 minutes; this page re-checks every 5 minutes by itself. Times are your time (Pakistan).<br><br><a href="#" id="out">Remove key from this browser</a></div>`;
  document.getElementById("out").onclick=e=>{e.preventDefault();try{localStorage.removeItem("kdKey")}catch(x){}location.reload()};
- try{const p=localStorage.getItem("kdPage");if(p&&PAGES[p])PAGE=p}catch(e){}render()}
+ try{const p=localStorage.getItem("kdPage");if(p&&PAGES[p])PAGE=p}catch(e){}render();autoRefresh()}
 async function start(){let saved="";try{saved=localStorage.getItem("kdKey")||""}catch(e){}
  if(saved&&!(await tryKey(saved))){document.getElementById("app").hidden=false;load();return}
  document.getElementById("lock").hidden=false;
