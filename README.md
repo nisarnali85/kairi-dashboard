@@ -1,4 +1,5 @@
 # Kairi auto-trader dashboard
 
-GitHub Pages site. The bot (KairiAutoTrader 2.24+) uploads data/ and shots/ here; the page asks a password
-and checks it against the SHA-256 fingerprint in data/dash.json. The password itself is never stored here.
+GitHub Pages viewer. It holds no data and no key: each viewer pastes their own read-only GitHub key once
+(fine-grained token, only the private kairi-data repo, Contents: Read-only), kept only in that browser.
+The page then reads the newest data the bot uploaded (about every 30 minutes).
