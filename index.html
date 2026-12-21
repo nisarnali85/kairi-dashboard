@@ -68,6 +68,11 @@ td.wide{white-space:normal;min-width:260px;color:var(--text-2)}
 #shot{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:30;display:flex;align-items:center;justify-content:center;padding:12px}
 #shot img{max-width:100%;max-height:100%;border-radius:8px}
 .note{font-size:12px;color:var(--text-3);margin-top:10px}
+.plain{font-size:15px;line-height:1.6}.plain b{font-weight:650}.plain ul{margin:6px 0 0;padding-left:18px}.plain li{margin:2px 0}
+.hl .val{font-size:20px}.hl .lab{font-size:12px;color:var(--text-2)}
+tr.trow{cursor:pointer}tr.trow:hover td{background:var(--surface-2)}tr.det td{background:var(--surface-2);white-space:normal;color:var(--text-2)}
+.det dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px 18px;margin:4px 0}.det dt{font-size:11px;color:var(--text-3)}.det dd{margin:0;color:var(--text)}
+.ic{font-weight:700;margin-right:4px}.how{font-size:12px;color:var(--text-2);background:var(--surface-2);border-radius:8px;padding:6px 10px;margin:-4px 0 12px}
 </style>
 </head>
 <body>
@@ -114,9 +119,13 @@ const num=x=>{const v=parseFloat(x);return isNaN(v)?0:v};
 function t2d(s){const m=(s||"").match(/(\d{4})\.(\d\d)\.(\d\d) (\d\d):(\d\d)(?::(\d\d))?/);return m?new Date(Date.UTC(+m[1],m[2]-1,+m[3],+m[4],+m[5],+(m[6]||0))):null}
 function nthSun(y,mo,n,h){const d=new Date(Date.UTC(y,mo,1));return Date.UTC(y,mo,1+(7-d.getUTCDay())%7+7*(n-1),h)}
 function session(s){const d=t2d(s);if(!d)return"";const y=d.getUTCFullYear();const dst=d>=nthSun(y,2,2,7)&&d<nthSun(y,10,1,6);const h=new Date(d-(dst?4:5)*3600e3).getUTCHours();return h>=20?"Asian":(h>=2&&h<5?"London":(h>=7&&h<12?"New York":"Outside"))}
+const PK=5;  // Pakistan = UTC+5 (no summer time); server time = UTC
+const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function pkt(s){const d=t2d(s);if(!d)return s||"";const k=new Date(+d+PK*3600e3);return k.getUTCDate()+" "+MON[k.getUTCMonth()]+" "+String(k.getUTCHours()).padStart(2,"0")+":"+String(k.getUTCMinutes()).padStart(2,"0")}
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmt$=v=>(v>=0?"+":"\u2212")+"$"+Math.abs(v).toFixed(2);
-const fmtR=v=>(v>=0?"+":"\u2212")+Math.abs(v).toFixed(2)+"R";
+const fmtR=v=>(v>=0?"+":"\u2212")+Math.abs(v).toFixed(2)+"\u00d7 risk";
+const ico=v=>v>0.1?`<span class="ic pos">\u2713</span>`:(v<-0.1?`<span class="ic neg">\u2717</span>`:`<span class="ic">\u2013</span>`);
 const pc=v=>v>0?"pos":(v<0?"neg":"");
 
 function trades(){return D.trades.filter(t=>(F.tf==="All"||t.timeframe===F.tf)&&(F.side==="All"||t.side===F.side)&&(F.ses==="All"||session(t.open_time)===F.ses)&&inRange(t.close_time))}
@@ -145,7 +154,7 @@ function equityChart(tr,W){
  s+=`</g>`;const path=pts.map((p,i)=>(i?"L":"M")+X(p.d).toFixed(1)+","+Y(p.v).toFixed(1)).join("");
  s+=`<path d="${path} L${X(x1)},${Y(Math.max(lo,0))} L${X(x0)},${Y(Math.max(lo,0))}Z" fill="var(--pos)" opacity=".08"/>`;
  s+=`<path d="${path}" fill="none" stroke="var(--pos)" stroke-width="2" stroke-linejoin="round"/>`;
- pts.forEach(p=>{const t=p.t,pr=num(t.profit);s+=`<circle cx="${X(p.d)}" cy="${Y(p.v)}" r="9" fill="transparent" data-tip="<b>${esc(t.close_time)}</b><br>${esc(t.timeframe)} ${esc(t.type)} ${esc(t.side)}<br>Trade <span class='${pc(pr)}'>${fmt$(pr)}</span> (${esc(t.R||"-")}R)<br>Total ${fmt$(p.v)}"/><circle cx="${X(p.d)}" cy="${Y(p.v)}" r="2.5" fill="var(--pos)" pointer-events="none"/>`});
+ pts.forEach(p=>{const t=p.t,pr=num(t.profit);s+=`<circle cx="${X(p.d)}" cy="${Y(p.v)}" r="9" fill="transparent" data-tip="<b>${esc(pkt(t.close_time))}</b> (your time)<br>${esc(t.timeframe)} ${esc(t.type)} ${esc(t.side)}<br>Trade <span class='${pc(pr)}'>${fmt$(pr)}</span> (${t.R!==""?fmtR(num(t.R)):"-"})<br>Account growth so far ${fmt$(p.v)}"/><circle cx="${X(p.d)}" cy="${Y(p.v)}" r="2.5" fill="var(--pos)" pointer-events="none"/>`});
  return s+`</svg>`}
 function hbars(rows,opt,W){ // rows: [label, value, sublabel, tipHtml]
  if(!rows.length)return`<div class="empty">No data for this filter yet.</div>`;
@@ -179,7 +188,7 @@ function calendar(tr){
   if(i===0&&d.getUTCDate()<=7)s+=`<text x="${x}" y="10">${d.toLocaleString("en",{month:"short",timeZone:"UTC"})}</text>`;
   const ts=byDay[k];if(!ts){s+=`<rect x="${x}" y="${y}" width="${cs}" height="${cs}" rx="4" fill="var(--grid)"/>`;continue}
   const v=ts.reduce((a,t)=>a+num(t.profit),0),a=.25+.75*Math.min(1,Math.abs(v)/mx);const st=stats(ts);
-  s+=`<rect x="${x}" y="${y}" width="${cs}" height="${cs}" rx="4" fill="${v>=0?"var(--pos)":"var(--neg)"}" fill-opacity="${a.toFixed(2)}" data-tip="<b>${k}</b><br>${st.n} trade(s), ${st.w} won<br>Net <span class='${pc(v)}'>${fmt$(v)}</span>"/>`}
+  s+=`<rect x="${x}" y="${y}" width="${cs}" height="${cs}" rx="4" fill="${v>=0?"var(--pos)":"var(--neg)"}" fill-opacity="${a.toFixed(2)}" data-tip="<b>${k}</b> (by server day)<br>${st.n} trade(s), ${st.w} won<br>Net <span class='${pc(v)}'>${fmt$(v)}</span>"/>`}
  return s+`</g></svg><div class="legend"><span><i class="sw" style="background:var(--pos)"></i>profit day</span><span><i class="sw" style="background:var(--neg)"></i>loss day</span><span><i class="sw" style="background:var(--grid)"></i>no closed trade</span><span>darker = bigger</span></div>`}
 
 // ---- views ----------------------------------------------------------------------------------------------------------------
@@ -191,20 +200,41 @@ function overview(){
  const tfRows=group(tr,t=>t.timeframe,TFS).map(([k,ts])=>{const x=stats(ts);return[k,x.net,`${x.n} trades \u00b7 ${x.wr.toFixed(0)}% won`,`<b>${k}</b><br>${x.n} trades, ${x.w} won (${x.wr.toFixed(0)}%)<br>Net <span class='${pc(x.net)}'>${fmt$(x.net)}</span><br>Avg ${fmtR(x.avgR)}`]});
  const sesRows=group(tr,t=>session(t.open_time),["Asian","London","New York","Outside"]).map(([k,ts])=>{const x=stats(ts);return[k,x.net,`${x.n} trades \u00b7 ${x.wr.toFixed(0)}% won`,`<b>${k}</b><br>${x.n} trades, ${x.w} won<br>Net ${fmt$(x.net)}<br>Avg ${fmtR(x.avgR)}`]});
  const runs=D.runs.slice(-1)[0]||{};
- return `<div class="grid g4">
+ const tfs=group(tr,t=>t.timeframe,TFS).map(([k,ts])=>[k,stats(ts)]).sort((a,b)=>b[1].net-a[1].net);
+ const ses=group(tr,t=>session(t.open_time),["Asian","London","New York","Outside"]).map(([k,ts])=>[k,stats(ts)]).sort((a,b)=>b[1].net-a[1].net);
+ const sorted=tr.slice().sort((a,b)=>t2d(a.close_time)-t2d(b.close_time));let streak=0,ls=0;sorted.forEach(t=>{if(num(t.profit)<0){streak++;ls=Math.max(ls,streak)}else streak=0});
+ const big=sorted.slice().sort((a,b)=>num(b.profit)-num(a.profit));const bw=big[0],bl=big[big.length-1];
+ const small=R.filter(v=>v<=-.9).length;const be=R.filter(v=>v>=-.1&&v<=.1).length;const wins=R.filter(v=>v>.1).length;
+ const filt=F.tf+F.side+F.ses+F.range!=="AllAllAllAll";
+ const plain=`<div class="card plain"><h2>In plain words</h2><p class="sub">${filt?"For the filter you picked":"All bot trades"} \u00b7 times are your time (Pakistan)</p>
+  <div>This month the bot made <b class="${pc(ms.net)}">${fmt$(ms.net)} (${mp>=0?"+":""}${mp.toFixed(1)}%)</b> \u2014 target 10% ${mp>=10?"<b class='pos'>\u2713 met</b>":"<b class='neg'>\u2717 not met yet</b>"}. ${ms.n} trades, ${ms.w} won.</div>
+  <ul>${tfs.length?`<li>Best timeframe: <b>${tfs[0][0]}</b> (${fmt$(tfs[0][1].net)}). Worst: <b>${tfs[tfs.length-1][0]}</b> (${fmt$(tfs[tfs.length-1][1].net)}).</li>`:""}
+  ${ses.length?`<li>Best session: <b>${ses[0][0]}</b> (${fmt$(ses[0][1].net)}).</li>`:""}
+  <li>Of ${R.length} trades: <b>${small}</b> lost what they risked, <b>${be}</b> ended at break-even, <b>${wins}</b> won${R.filter(v=>v>=2).length?` (${R.filter(v=>v>=2).length} of them 2\u00d7 risk or more)`:""}.</li>
+  <li>Biggest drop of the account so far: <b>${TRUE_DD.value}</b> (target 15% or less, measured ${TRUE_DD.measured}).</li>
+  <li>Bot: <b>${esc(runs.event||"?")}</b> \u2014 last sign of life ${esc(pkt(runs.server_time))}.</li></ul></div>`;
+ const hl=(lab,val,cls,foot)=>`<div class="card kpi hl"><div class="lab">${lab}</div><div class="val ${cls||""}">${val}</div><div class="row"><span>${foot||""}</span></div></div>`;
+ const highlights=`<div class="grid g3" style="margin-top:14px">
+  ${hl("Best timeframe",tfs.length?tfs[0][0]:"-","",tfs.length?fmt$(tfs[0][1].net)+" \u00b7 "+tfs[0][1].wr.toFixed(0)+"% won":"")}
+  ${hl("Worst timeframe",tfs.length?tfs[tfs.length-1][0]:"-","",tfs.length?fmt$(tfs[tfs.length-1][1].net)+" \u00b7 "+tfs[tfs.length-1][1].wr.toFixed(0)+"% won":"")}
+  ${hl("Best session",ses.length?ses[0][0]:"-","",ses.length?fmt$(ses[0][1].net):"")}
+  ${hl("Longest losing streak",ls+" trades","","losses in a row")}
+  ${hl("Biggest win",bw?fmt$(num(bw.profit)):"-","pos",bw?esc(bw.timeframe+" "+bw.type+" \u00b7 "+pkt(bw.close_time)):"")}
+  ${hl("Biggest loss",bl?fmt$(num(bl.profit)):"-","neg",bl?esc(bl.timeframe+" "+bl.type+" \u00b7 "+pkt(bl.close_time)):"")}</div>`;
+ return plain+highlights+`<div class="grid g4" style="margin-top:14px">
   ${kpi("Net this month",fmt$(ms.net),pc(ms.net),100*mp/10,`${mp.toFixed(1)}% \u00b7 target \u2265 10%`,mp>=10)}
   ${kpi("Trades this month",ms.n,"",100*ms.n/25,"target \u2265 25",ms.n>=25)}
-  ${kpi("TRUE drawdown",TRUE_DD.value,"",null,null,null,`target \u2264 15% \u00b7 ret/DD ${TRUE_DD.retdd} \u00b7 measured ${TRUE_DD.measured}`)}
-  ${kpi("Win rate "+(F.tf+F.side+F.ses+F.range==="AllAllAllAll"?"(all)":"(filtered)"),s.wr.toFixed(0)+"%","",null,null,null,`${s.w} of ${s.n} won \u00b7 avg ${fmtR(s.avgR)} \u00b7 bot ${esc(runs.event||"?")}`)}
+  ${kpi("Biggest drop (TRUE drawdown)",TRUE_DD.value,"",null,null,null,`target 15% or less \u00b7 measured ${TRUE_DD.measured}`)}
+  ${kpi("Trades won "+(filt?"(filtered)":"(all)"),s.wr.toFixed(0)+"%","",null,null,null,`${s.w} of ${s.n} won \u00b7 average ${fmtR(s.avgR)}`)}
  </div>
- <div class="grid" style="margin-top:14px"><div class="card"><h2>Equity curve</h2><p class="sub">Running total of closed bot trades in this filter (hover a point for the trade)</p>${ph(w=>equityChart(tr,w))}</div></div>
+ <div class="grid" style="margin-top:14px"><div class="card"><h2>Account growth</h2><p class="sub">Profit added up trade by trade</p><div class="how">How to read: line going up = making money; a dip = a losing run. Hover or tap a dot to see that trade.</div>${ph(w=>equityChart(tr,w))}</div></div>
  <div class="grid g2" style="margin-top:14px">
-  <div class="card"><h2>Net by timeframe</h2><p class="sub">Blue = profit, red = loss</p>${ph(w=>hbars(tfRows,{fmt:fmt$,title:"Net by timeframe"},w))}</div>
-  <div class="card"><h2>Net by session</h2><p class="sub">Opening time, real New York hours</p>${ph(w=>hbars(sesRows,{fmt:fmt$,title:"Net by session"},w))}</div>
-  <div class="card"><h2>Result in R</h2><p class="sub">How each trade ended, in multiples of its risk (BE = break-even)</p>${ph(w=>vbars(bins,w))}</div>
-  <div class="card"><h2>Daily profit calendar</h2><p class="sub">Each square is a day (by close time)</p>${calendar(tr)}</div>
+  <div class="card"><h2>Profit by timeframe</h2><p class="sub">Blue = profit, red = loss</p><div class="how">Longer blue bar = that timeframe made more money. Small text = trades and how many won.</div>${ph(w=>hbars(tfRows,{fmt:fmt$,title:"Net by timeframe"},w))}</div>
+  <div class="card"><h2>Profit by session</h2><p class="sub">When the trade was opened (your time: Asian 06\u201310, London 12\u201315, New York 17\u201322 in winter)</p><div class="how">Shows which part of the day works best for the bot.</div>${ph(w=>hbars(sesRows,{fmt:fmt$,title:"Net by session"},w))}</div>
+  <div class="card"><h2>How trades ended</h2><p class="sub">In \u00d7 of what the trade risked (BE = break-even)</p><div class="how">\u22121 = lost what it risked. 2 = won twice what it risked. Many small red bars + a few tall blue ones on the right can still make money.</div>${ph(w=>vbars(bins,w))}</div>
+  <div class="card"><h2>Daily calendar</h2><p class="sub">Each square is a day</p><div class="how">Blue day = profit, red day = loss, darker = bigger. Hover or tap a square for the day.</div>${calendar(tr)}</div>
  </div>
- <div class="card" style="margin-top:14px"><h2>Latest closed trades</h2><p class="sub">Newest first</p>${tradeTable(tr.slice().sort((a,b)=>t2d(b.close_time)-t2d(a.close_time)).slice(0,12))}</div>`}
+ <div class="card" style="margin-top:14px"><h2>Latest closed trades</h2><p class="sub">Newest first \u00b7 tap a row for details and the picture</p>${tradeTable(tr.slice().sort((a,b)=>t2d(b.close_time)-t2d(a.close_time)).slice(0,12))}</div>`}
 function research(){
  const tr=trades();const tk={};(D.bias||[]).filter(b=>b.event==="entry").forEach(b=>tk[b.ref]=b);
  const bt=tr.filter(t=>tk[t.position]);
@@ -214,7 +244,13 @@ function research(){
  const pl=st.filter(s=>s.plan_when_arrow_appeared);const planRows=group(pl,s=>s.plan_when_arrow_appeared==="yes"?"Plan when it appeared":"No plan when it appeared").map(([k,a])=>{const v=a.filter(s=>s.ended==="vanished").length;const p=100*v/a.length;return[k,p,`${v} of ${a.length}`,`<b>${k}</b><br>${v} of ${a.length} deleted (${p.toFixed(0)}%)`]});
  const lateRows=group(st.filter(s=>s.drawn_late_candles!==""),s=>{const v=+s.drawn_late_candles;return v<=1?"On time":v<=10?"2\u201310 late":v<=30?"11\u201330 late":">30 late"},["On time","2\u201310 late","11\u201330 late",">30 late"]).map(([k,a])=>{const v=a.filter(s=>s.ended==="vanished").length;const p=100*v/a.length;return[k,p,`${v} of ${a.length}`,`<b>${k}</b><br>${v} of ${a.length} deleted (${p.toFixed(0)}%)`]});
  const pct=v=>v.toFixed(0)+"%";
- return `<div class="grid g2">
+ const said=[];const bw=group(bt,t=>tk[t.position].with_bias).map(([k,ts])=>[k,stats(ts)]);const W_=bw.find(x=>x[0]==="with"),A_=bw.find(x=>x[0]==="against");
+ if(W_||A_)said.push(`Trades <b>with</b> the higher-timeframe direction: ${W_?W_[1].n+" trades, "+fmt$(W_[1].net):"none yet"}. <b>Against</b> it: ${A_?A_[1].n+" trades, "+fmt$(A_[1].net):"none yet"}.`);
+ const lt=group(st.filter(s=>s.drawn_late_candles!==""&&+s.drawn_late_candles>=2&&+s.drawn_late_candles<=30),()=>"x")[0];
+ if(lt){const v=lt[1].filter(s=>s.ended==="vanished").length;said.push(`Arrows Kairi drew <b>2\u201330 candles late</b> were later <b>deleted ${v} of ${lt[1].length} times</b>.`)}
+ const ot=st.filter(s=>s.drawn_late_candles!==""&&+s.drawn_late_candles<=1);if(ot.length)said.push(`Arrows drawn <b>on time</b>: deleted ${ot.filter(s=>s.ended==="vanished").length} of ${ot.length}.`);
+ const tot=st.length;said.push(`So far <b>${tot}</b> finished arrows. We test filters at about <b>100</b> \u2014 nothing is filtered until then.`);
+ return `<div class="card plain"><h2>In plain words</h2><ul>${said.map(x=>`<li>${x}</li>`).join("")}</ul></div><div class="grid g2" style="margin-top:14px">
   <div class="card"><h2>Top-down bias (D1 &gt; H4 &gt; H1 &gt; M30 &gt; M15 &gt; M5)</h2><p class="sub">Trades opened from 2.23 on</p>${ph(w=>hbars(biasRows,{fmt:fmt$,left:120},w))}</div>
   <div class="card"><h2>Arrows Kairi deleted, by timeframe</h2><p class="sub">Share of finished arrows that vanished</p>${ph(w=>hbars(vanRows,{fmt:pct,mono:1},w))}</div>
   <div class="card"><h2>Deleted arrows vs how late Kairi drew them</h2><p class="sub">Candles between the arrow's candle and when it appeared</p>${ph(w=>hbars(lateRows,{fmt:pct,mono:1,left:120},w))}</div>
@@ -222,21 +258,23 @@ function research(){
  </div><p class="note">Small samples: the plan is to test filters at about 100 finished arrows. Nothing is filtered yet.</p>`}
 function tradeTable(tr){const pics={};(D.entries||[]).forEach(e=>pics[e.ticket]=e.picture);
  if(!tr.length)return`<div class="empty">No trades for this filter.</div>`;
- return `<div class="tablewrap"><table><thead><tr><th>Closed</th><th>TF</th><th>Type</th><th>Side</th><th>Entry</th><th>SL</th><th>TP</th><th>Exit</th><th>Closed by</th><th>Result</th><th>R</th><th>Session</th><th></th></tr></thead><tbody>${tr.map(t=>{const p=num(t.profit);const pic=(pics[t.position]||"").split(" ").find(x=>x.endsWith(".png"));
-  return `<tr><td>${esc(t.close_time)}</td><td><span class="badge">${esc(t.timeframe)}</span></td><td>${esc(t.type)}</td><td>${esc(t.side)}</td><td>${esc(t.entry)}</td><td>${esc(t.stop)}</td><td>${esc(t.target)}</td><td>${esc(t.exit)}</td><td>${esc(t.closed_by.replace(" (broker; bot was off)"," \u00b7 bot off"))}</td><td class="${pc(p)}"><b>${fmt$(p)}</b></td><td class="${pc(num(t.R))}">${esc(t.R)}</td><td>${session(t.open_time)}</td><td>${pic?`<button class="picbtn" data-shot="${esc(pic)}">Picture</button>`:""}</td></tr>`}).join("")}</tbody></table></div>`}
+ return `<div class="tablewrap"><table><thead><tr><th>Closed (your time)</th><th>TF</th><th>Side</th><th>Result</th><th>\u00d7 risk</th></tr></thead><tbody>${tr.map((t,i)=>{const p=num(t.profit);const pic=(pics[t.position]||"").split(" ").find(x=>x.endsWith(".png"));const how=t.closed_by.replace(" (broker; bot was off)"," (while the bot was off)");
+  return `<tr class="trow" data-row="${i}"><td>${esc(pkt(t.close_time))}</td><td><span class="badge">${esc(t.timeframe)}</span></td><td>${esc(t.side)}</td><td class="${pc(p)}">${ico(p)}<b>${fmt$(p)}</b></td><td class="${pc(num(t.R))}">${t.R!==""?(num(t.R)>=0?"+":"\u2212")+Math.abs(num(t.R)).toFixed(2):""}</td></tr>
+  <tr class="det" data-det="${i}" hidden><td colspan="5"><dl><div><dt>Kairi arrow</dt><dd>${esc(t.type)}</dd></div><div><dt>Opened (your time)</dt><dd>${esc(pkt(t.open_time))}</dd></div><div><dt>Entry</dt><dd>${esc(t.entry)}</dd></div><div><dt>Stop loss</dt><dd>${esc(t.stop)}</dd></div><div><dt>Take profit</dt><dd>${esc(t.target)}</dd></div><div><dt>Closed at</dt><dd>${esc(t.exit)}</dd></div><div><dt>Closed by</dt><dd>${esc(how)}</dd></div><div><dt>Session</dt><dd>${session(t.open_time)}</dd></div><div><dt>Lasted</dt><dd>${esc(t.minutes)} min</dd></div></dl>${pic?`<button class="picbtn" data-shot="${esc(pic)}">See chart picture</button>`:""}</td></tr>`}).join("")}</tbody></table></div>`}
 function tradesView(){return `<div class="card"><h2>All closed trades</h2><p class="sub">Newest first \u00b7 ${trades().length} in this filter</p>${tradeTable(trades().sort((a,b)=>t2d(b.close_time)-t2d(a.close_time)))}</div>`}
 function arrowsView(){
  const story={};(D.story||[]).forEach(s=>story[s.timeframe+"|"+s.candle_time+"|"+s.side]=s);
  const sig=D.signals.filter(s=>(F.tf==="All"||s.timeframe===F.tf)&&(F.side==="All"||(F.side==="BUY")===/Buy/.test(s.type))&&(F.ses==="All"||session(s.seen_at)===F.ses)&&inRange(s.seen_at)).slice().reverse().slice(0,150);
  if(!sig.length)return`<div class="card"><div class="empty">No arrows for this filter.</div></div>`;
- return `<div class="card"><h2>Every Kairi arrow and what the bot did</h2><p class="sub">Newest first (last 150 in this filter)</p><div class="tablewrap"><table><thead><tr><th>Seen</th><th>TF</th><th>Arrow</th><th>Candle</th><th>Session</th><th>Bot</th><th>What the bot did</th><th>Arrow ended</th><th>Plan at start</th><th></th></tr></thead><tbody>${sig.map(s=>{const side=/Buy/.test(s.type)?"BUY":"SELL";const st=story[s.timeframe+"|"+s.candle_time+"|"+side]||{};const traded=/TRADED|LIMIT ORDER|STOP ORDER/.test(s.result);const pic=(st.picture||"").split(" ").find(x=>x.endsWith(".png"));
-  return `<tr><td>${esc(s.seen_at)}</td><td><span class="badge">${esc(s.timeframe)}</span></td><td>${esc(s.type)}</td><td>${esc(s.candle_time)}</td><td>${session(s.seen_at)}</td><td><span class="badge" style="${traded?"background:var(--pos);color:#fff":""}">${traded?"traded":"skipped"}</span></td><td class="wide">${esc(s.result)}</td><td>${esc(st.ended||"")}</td><td>${esc(st.plan_when_arrow_appeared||"")}</td><td>${pic?`<button class="picbtn" data-shot="${esc(pic)}">Picture</button>`:""}</td></tr>`}).join("")}</tbody></table></div></div>`}
+ return `<div class="card"><h2>Every Kairi arrow and what the bot did</h2><p class="sub">Newest first (last 150 in this filter)</p><div class="tablewrap"><table><thead><tr><th>Seen (your time)</th><th>TF</th><th>Arrow</th><th>Arrow candle</th><th>Session</th><th>Bot</th><th>What the bot did</th><th>Arrow ended</th><th>Plan at start</th><th></th></tr></thead><tbody>${sig.map(s=>{const side=/Buy/.test(s.type)?"BUY":"SELL";const st=story[s.timeframe+"|"+s.candle_time+"|"+side]||{};const traded=/TRADED|LIMIT ORDER|STOP ORDER/.test(s.result);const pic=(st.picture||"").split(" ").find(x=>x.endsWith(".png"));
+  return `<tr><td>${esc(pkt(s.seen_at))}</td><td><span class="badge">${esc(s.timeframe)}</span></td><td>${esc(s.type)}</td><td>${esc(pkt(s.candle_time))}</td><td>${session(s.seen_at)}</td><td><span class="badge" style="${traded?"background:var(--pos);color:#fff":""}">${traded?"\u2713 traded":"skipped"}</span></td><td class="wide">${esc(s.result)}</td><td>${esc(st.ended||"")}</td><td>${esc(st.plan_when_arrow_appeared||"")}</td><td>${pic?`<button class="picbtn" data-shot="${esc(pic)}">Picture</button>`:""}</td></tr>`}).join("")}</tbody></table></div></div>`}
 
-const VIEWS={Overview:overview,Trades:tradesView,Arrows:arrowsView,Research:research};
+const VIEWS={Overview:overview,Trades:tradesView,Arrows:arrowsView,"What we're learning":research};
 function filtersBar(){const g=(lab,key,opts)=>`<div class="fgroup"><span>${lab}</span>${opts.map(o=>`<button class="chip ${F[key]===o?"on":""}" data-f="${key}" data-v="${o}">${o==="All"?"All":o}</button>`).join("")}</div>`;
  document.getElementById("filters").innerHTML=g("Timeframe","tf",["All",...TFS])+g("Side","side",["All","BUY","SELL"])+g("Session","ses",["All","Asian","London","New York","Outside"])+g("Period","range",["All","Month","30d","7d"])}
 function render(){filtersBar();document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.v===TAB));PEND=[];document.getElementById("view").innerHTML=VIEWS[TAB]();drawCharts();try{localStorage.setItem("kdState",JSON.stringify({TAB,F}))}catch(e){}}
 document.addEventListener("click",async e=>{const f=e.target.closest("[data-f]");if(f){F[f.dataset.f]=f.dataset.v;render();return}
+ const rw=e.target.closest("tr.trow");if(rw&&!e.target.closest("[data-shot]")){const d=rw.parentNode.querySelector(`tr[data-det="${rw.dataset.row}"]`);if(d)d.hidden=!d.hidden;return}
  const s=e.target.closest("[data-shot]");if(s){e.preventDefault();const old=s.textContent;s.textContent="Loading\u2026";try{const r=await api("mt5/shots/"+s.dataset.shot,true);if(!r.ok)throw 0;document.getElementById("shotimg").src=URL.createObjectURL(await r.blob());document.getElementById("shot").hidden=false;s.textContent=old}catch(x){s.textContent="Not uploaded yet"}return}
  if(e.target.closest("#shot"))document.getElementById("shot").hidden=true});
 
@@ -249,7 +287,7 @@ async function load(){
  [D.story,D.bias]=await Promise.all([many(pick("KairiArrowStory_")),many(pick("KairiBias_"))]);
  const lr=D.runs.slice(-1)[0]||{};const age=(Date.now()-(t2d(lr.server_time)||0))/6e4;
  document.getElementById("livedot").style.background=age<40?"var(--good)":"var(--critical)";
- document.getElementById("upd").innerHTML=`Live from the private data \u00b7 bot ${age<40?"running":"<b>not seen for "+Math.round(age/60)+" h</b>"} (last record ${esc(lr.server_time||"?")} server) \u00b7 <a href="#" id="out">remove key</a>`;
+ document.getElementById("upd").innerHTML=`Live from the private data \u00b7 bot ${age<40?"running":"<b>not seen for "+Math.round(age/60)+" h</b>"} (last sign ${esc(pkt(lr.server_time))} your time) \u00b7 <a href="#" id="out">remove key</a>`;
  document.getElementById("out").onclick=e=>{e.preventDefault();try{localStorage.removeItem("kdKey")}catch(x){}location.reload()};
  try{const st=JSON.parse(localStorage.getItem("kdState")||"{}");if(st.TAB&&VIEWS[st.TAB])TAB=st.TAB;if(st.F)Object.assign(F,st.F)}catch(e){}
  const nav=document.getElementById("tabs");Object.keys(VIEWS).forEach(v=>{const b=document.createElement("button");b.textContent=v;b.dataset.v=v;b.onclick=()=>{TAB=v;render()};nav.appendChild(b)});
