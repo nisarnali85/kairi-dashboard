@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kairi auto-trader dashboard</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#16191d;--mut:#5d6672;--line:#e3e6ea;--acc:#2563eb;--win:#15803d;--loss:#b91c1c;--chip:#eef2f7}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1216;--card:#171b21;--ink:#e8ebef;--mut:#9aa4b1;--line:#2a313a;--acc:#60a5fa;--win:#4ade80;--loss:#f87171;--chip:#222831}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{padding:16px;border-bottom:1px solid var(--line);background:var(--card);display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;justify-content:space-between}
+h1{font-size:18px;margin:0}.mut{color:var(--mut)}.small{font-size:12px}
+nav{display:flex;gap:6px;flex-wrap:wrap;padding:10px 16px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:2}
+nav button{border:1px solid var(--line);background:var(--chip);color:var(--ink);border-radius:999px;padding:6px 12px;cursor:pointer;font-size:13px}
+nav button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+main{padding:16px;max-width:1300px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+.card h2{font-size:15px;margin:0 0 10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.kpi{border:1px solid var(--line);border-radius:8px;padding:10px}.kpi b{display:block;font-size:20px}
+.wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;white-space:nowrap}
+th{color:var(--mut);font-weight:600;position:sticky;top:0;background:var(--card)}
+td.wrapcell{white-space:normal;min-width:240px}
+.win{color:var(--win)}.loss{color:var(--loss)}.ok{color:var(--win)}.bad{color:var(--loss)}
+.tag{display:inline-block;background:var(--chip);border-radius:6px;padding:1px 6px;font-size:12px}
+a{color:var(--acc)}
+#lock{max-width:360px;margin:12vh auto;padding:24px}
+#lock input{width:100%;padding:10px;font-size:15px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);margin:10px 0}
+#lock button{width:100%;padding:10px;border:0;border-radius:8px;background:var(--acc);color:#fff;font-size:15px;cursor:pointer}
+.note{font-size:12px;color:var(--mut);margin-top:6px}
+</style>
+</head>
+<body>
+<div id="lock" class="card" hidden>
+  <h1>Kairi auto-trader</h1>
+  <p class="mut small">Demo results and working assumptions, not final. Enter the password.</p>
+  <input id="pw" type="password" autocomplete="current-password" placeholder="Password">
+  <button id="go">Open</button>
+  <p id="err" class="bad small"></p>
+</div>
+<div id="app" hidden>
+<header><h1>Kairi auto-trader &middot; demo</h1><span id="upd" class="mut small"></span></header>
+<nav id="tabs"></nav>
+<main id="view"></main>
+</div>
+<script>
+// Data: data/dash.json (password fingerprint + file list) and the CSV files the bot uploads every ~30 min.
+// Server time = UTC. Sessions in real New York time (UTC-4 summer / UTC-5 winter): Asian 20-00, London 02-05, New York 07-12.
+const D = {}; let META = null;
+const TFS = ["M1","M5","M15","M30","H1","H4","D1"];
+async function sha256(t){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
+function parse(txt){const L=txt.replace(/\r/g,"").split("\n").filter(x=>x.length);if(!L.length)return[];const h=L[0].split(",");return L.slice(1).map(l=>{const c=l.split(",");const o={_c:c};h.forEach((k,i)=>o[k]=c[i]??"");return o})}
+async function getCsv(n){try{const r=await fetch("data/"+n+"?v="+Date.now());if(!r.ok)return[];return parse(await r.text())}catch(e){return[]}}
+function t2d(s){if(!s)return null;const m=s.match(/(\d{4})\.(\d\d)\.(\d\d) (\d\d):(\d\d)(?::(\d\d))?/);return m?new Date(Date.UTC(+m[1],m[2]-1,+m[3],+m[4],+m[5],+(m[6]||0))):null}
+function nthSun(y,mo,n,h){const d=new Date(Date.UTC(y,mo,1));const add=(7-d.getUTCDay())%7;return Date.UTC(y,mo,1+add+7*(n-1),h)}
+function session(s){const d=t2d(s);if(!d)return"";const y=d.getUTCFullYear();const dst=d>=nthSun(y,2,2,7)&&d<nthSun(y,10,1,6);const ny=new Date(d.getTime()-(dst?4:5)*3600e3).getUTCHours();return ny>=20?"Asian":(ny>=2&&ny<5?"London":(ny>=7&&ny<12?"New York":"outside"))}
+const num=x=>{const v=parseFloat(x);return isNaN(v)?0:v};
+const money=v=>(v>=0?"+":"")+v.toFixed(2);
+const cls=v=>v>0?"win":(v<0?"loss":"");
+function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
+function pic(p){if(!p)return"";return p.split(" ").filter(x=>x.endsWith(".png")).map(x=>`<a href="shots/${esc(x)}" target="_blank" rel="noopener">picture</a>`).join(" ")}
+function table(head,rows){return `<div class="wrap"><table><thead><tr>${head.map(h=>`<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.join("")||`<tr><td colspan="${head.length}" class="mut">No rows yet</td></tr>`}</tbody></table></div>`}
+function stats(tr){const n=tr.length,w=tr.filter(t=>num(t.profit)>0).length,net=tr.reduce((a,t)=>a+num(t.profit),0),r=tr.reduce((a,t)=>a+num(t.R),0);return{n,w,net,wr:n?100*w/n:0,avgR:n?r/n:0}}
+function groupTable(label,groups){const rows=Object.entries(groups).map(([k,tr])=>{const s=stats(tr);return `<tr><td>${esc(k)}</td><td>${s.n}</td><td>${s.w} (${s.wr.toFixed(0)}%)</td><td class="${cls(s.net)}">${money(s.net)}</td><td>${s.avgR.toFixed(2)}R</td></tr>`});return table([label,"Trades","Won","Net $","Avg R"],rows)}
+function by(arr,f){const g={};arr.forEach(x=>{const k=f(x)||"unknown";(g[k]=g[k]||[]).push(x)});return g}
+
+const VIEWS={
+ Overview(){
+  const tr=D.trades;const months=by(tr,t=>t.close_time.slice(0,7));
+  const start=1309-tr.reduce((a,t)=>a+num(t.profit),0); // only a rough base for % (no deposits/withdrawals on the demo)
+  const mrows=Object.entries(months).sort().map(([m,ts])=>{const s=stats(ts);const pct=100*s.net/start;return `<tr><td>${m}</td><td>${s.n}</td><td>${s.w}</td><td class="${cls(s.net)}">${money(s.net)}</td><td class="${cls(pct)}">${pct.toFixed(1)}%</td></tr>`});
+  const all=stats(tr);const last=months[Object.keys(months).sort().pop()]||[];const ls=stats(last);const lp=100*ls.net/start;
+  const runs=D.runs.slice(-1)[0]||{};
+  return `<div class="card"><h2>This month</h2><div class="grid">
+   <div class="kpi"><span class="mut small">Net</span><b class="${cls(ls.net)}">${money(ls.net)} $</b><span class="small ${lp>=10?"ok":"bad"}">${lp.toFixed(1)}% (target &ge; 10%)</span></div>
+   <div class="kpi"><span class="mut small">Trades</span><b>${ls.n}</b><span class="small ${ls.n>=25?"ok":"bad"}">target &ge; 25</span></div>
+   <div class="kpi"><span class="mut small">Win rate</span><b>${ls.wr.toFixed(0)}%</b><span class="small mut">${ls.w} won</span></div>
+   <div class="kpi"><span class="mut small">TRUE drawdown</span><b>see report</b><span class="small mut">target &le; 15%; ret/DD &ge; 0.667 (measured by Claude from 1-min candles)</span></div>
+   <div class="kpi"><span class="mut small">Bot</span><b>${esc(runs.event||"?")}</b><span class="small mut">${esc(runs.server_time||"")} server</span></div></div>
+   <p class="note">% uses a rough start balance (about $${start.toFixed(0)}). Drawdown is not computed here: it needs every minute's price of every open trade.</p></div>
+   <div class="card"><h2>By month</h2>${table(["Month","Trades","Won","Net $","Net %"],mrows)}</div>
+   <div class="card"><h2>All trades by timeframe</h2>${groupTable("Timeframe",by(tr,t=>t.timeframe))}</div>
+   <div class="card"><h2>Last 15 closed trades</h2>${tradeTable(tr.slice(-15).reverse())}</div>`;
+ },
+ Sessions(){return `<div class="card"><h2>Trades by session (opening time, real New York hours)</h2>${groupTable("Session",by(D.trades,t=>session(t.open_time)))}<p class="note">Asian 20:00-00:00, London 02:00-05:00, New York 07:00-12:00 New York time. Pakistan now (winter): Asian 06-10, London 12-15, New York 17-22.</p></div>
+  <div class="card"><h2>Session x timeframe</h2>${groupTable("Session / TF",by(D.trades,t=>session(t.open_time)+" / "+t.timeframe))}</div>`},
+ Bias(){const tk={};D.bias.filter(b=>b.event==="entry").forEach(b=>tk[b.ref]=b);
+  const tr=D.trades.filter(t=>tk[t.position]);
+  return `<div class="card"><h2>Trades with / against the top-down bias (D1 &gt; H4 &gt; H1 &gt; M30 &gt; M15 &gt; M5)</h2>${groupTable("Bias",by(tr,t=>tk[t.position].with_bias+" ("+(tk[t.position].ruling_tf||"none")+")"))}<p class="note">Only trades opened from 2.23 on carry a bias record.</p></div>
+  <div class="card"><h2>Bias x timeframe</h2>${groupTable("Bias / TF",by(tr,t=>tk[t.position].with_bias+" / "+t.timeframe))}</div>`},
+ Arrows(){const st=D.story;const fin=st.filter(s=>s.ended&&!/still on/.test(s.ended));
+  const g=by(fin,s=>s.timeframe);const rows=Object.entries(g).map(([k,a])=>{const v=a.filter(s=>s.ended==="vanished").length;const np=a.filter(s=>s.plan_when_arrow_appeared==="no");const npv=np.filter(s=>s.ended==="vanished").length;return `<tr><td>${k}</td><td>${a.length}</td><td>${v} (${(100*v/a.length).toFixed(0)}%)</td><td>${np.length?npv+" of "+np.length:"-"}</td></tr>`});
+  return `<div class="card"><h2>Arrows Kairi later deleted</h2>${table(["Timeframe","Finished arrows","Deleted (vanished)","Deleted when no plan at start"],rows)}<p class="note">Plan-at-start is recorded from 2.24 on.</p></div>`},
+};
+function tradeTable(tr){const pics={};D.entries.forEach(e=>pics[e.ticket]=e.picture);
+ return table(["Closed","Opened","TF","Type","Side","Entry","SL","TP","Exit","By","$","R","%","Session","Open picture"],tr.map(t=>{const p=num(t.profit);return `<tr><td>${esc(t.close_time)}</td><td>${esc(t.open_time)}</td><td>${esc(t.timeframe)}</td><td>${esc(t.type)}</td><td>${esc(t.side)}</td><td>${esc(t.entry)}</td><td>${esc(t.stop)}</td><td>${esc(t.target)}</td><td>${esc(t.exit)}</td><td>${esc(t.closed_by)}</td><td class="${cls(p)}">${money(p)}</td><td>${esc(t.R)}</td><td>${esc(t._c[26]||"")}</td><td>${session(t.open_time)}</td><td>${pic(pics[t.position])}</td></tr>`}))}
+function tfView(tf){
+ const sig=D.signals.filter(s=>s.timeframe===tf).slice(-80).reverse();
+ const story={};D.story.filter(s=>s.timeframe===tf).forEach(s=>story[s.candle_time+"|"+s.side]=s);
+ const rows=sig.map(s=>{const side=/Buy/.test(s.type)?"BUY":"SELL";const st=story[s.candle_time+"|"+side]||{};const traded=/TRADED|LIMIT ORDER|STOP ORDER/.test(s.result);
+  return `<tr><td>${esc(s.seen_at)}</td><td>${esc(s.candle_time)}</td><td>${esc(s.type)}</td><td>${session(s.seen_at)}</td><td><span class="tag">${traded?"traded":"not traded"}</span></td><td class="wrapcell">${esc(s.result)}</td><td>${esc(st.ended||"")}</td><td>${esc(st.plan_when_arrow_appeared||"")}</td><td>${pic(st.picture)}</td></tr>`});
+ const tr=D.trades.filter(t=>t.timeframe===tf);const s=stats(tr);
+ return `<div class="card"><h2>${tf} trades</h2><div class="grid"><div class="kpi"><span class="mut small">Trades</span><b>${s.n}</b></div><div class="kpi"><span class="mut small">Won</span><b>${s.wr.toFixed(0)}%</b></div><div class="kpi"><span class="mut small">Net</span><b class="${cls(s.net)}">${money(s.net)} $</b></div><div class="kpi"><span class="mut small">Avg</span><b>${s.avgR.toFixed(2)}R</b></div></div></div>
+  <div class="card"><h2>${tf} arrows (newest first, last 80)</h2>${table(["Seen","Arrow candle","Type","Session","Bot","What the bot did","Arrow ended","Kairi plan at start","Picture"],rows)}</div>
+  <div class="card"><h2>${tf} closed trades</h2>${tradeTable(tr.slice().reverse())}</div>`}
+function render(name){document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===name));document.getElementById("view").innerHTML=VIEWS[name]?VIEWS[name]():tfView(name);try{localStorage.setItem("kdTab",name)}catch(e){}}
+async function load(){
+ const files=META.files||[];const pick=p=>files.filter(f=>f.startsWith(p));
+ const many=async l=>(await Promise.all(l.map(getCsv))).flat();
+ [D.trades,D.signals,D.entries,D.runs]=await Promise.all(["KairiTrades.csv","KairiSignals2.csv","KairiEntries.csv","KairiRuns.csv"].map(getCsv));
+ D.story=await many(pick("KairiArrowStory_"));D.bias=await many(pick("KairiBias_"));
+ document.getElementById("upd").textContent="Data from the bot: "+META.updated+" server time (updates about every 30 min) - bot "+(META.version||"");
+ const nav=document.getElementById("tabs");["Overview",...TFS,"Sessions","Bias","Arrows"].forEach(v=>{const b=document.createElement("button");b.textContent=v;b.dataset.v=v;b.onclick=()=>render(v);nav.appendChild(b)});
+ let last="Overview";try{last=localStorage.getItem("kdTab")||last}catch(e){}render(last);
+}
+async function start(){
+ try{META=await (await fetch("data/dash.json?v="+Date.now())).json()}catch(e){document.body.innerHTML="<main><div class='card'>No data yet: the bot has not uploaded to this site (it needs the password file on the bot PC).</div></main>";return}
+ let saved="";try{saved=localStorage.getItem("kdPw")||""}catch(e){}
+ if(saved===META.pw){open();return}
+ document.getElementById("lock").hidden=false;
+ const tryPw=async()=>{const h=await sha256(document.getElementById("pw").value);if(h===META.pw){try{localStorage.setItem("kdPw",h)}catch(e){}document.getElementById("lock").hidden=true;open()}else document.getElementById("err").textContent="Wrong password"};
+ document.getElementById("go").onclick=tryPw;document.getElementById("pw").onkeydown=e=>{if(e.key==="Enter")tryPw()};
+}
+function open(){document.getElementById("app").hidden=false;load()}
+start();
+</script>
+</body>
+</html>
