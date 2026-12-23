@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Bakt5c7k5jsgj+tuYll+M4sEsR1Sr+sTR+2n6ESnyZY='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src blob: data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kairi auto-trader</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -120,8 +122,7 @@ svg{display:block;max-width:100%;overflow:visible}
 // Sessions in real New York time (UTC-4 summer / UTC-5 winter): Asian 20-00, London 02-05, New York 07-12.
 // TRUE drawdown needs every minute's price of every open trade: measured by Claude, written in TRUE_DD.
 const REPO="nisarnali85/kairi-data";
-const TRUE_DD={value:"17.6\u201319.4%",measured:"17 Dec 2026"};
-const START_BAL_HINT=1309;                     // balance on 18 Dec 2026, for the % estimate
+const TRUE_DD={value:"17.1%",measured:"23 Dec 2026, estimated balance"};
 const TFS=["M1","M5","M15","M30","H1","H4","D1"],SES=["Asian","London","New York","Outside"];
 let KEY="",FILES=[],PAGE="Dashboard";const D={};
 
@@ -144,7 +145,8 @@ const ico=v=>v>0.1?"\u2713 ":(v<-0.1?"\u2717 ":"\u2013 ");
 function stats(tr){const n=tr.length,w=tr.filter(t=>num(t.profit)>0).length,net=tr.reduce((a,t)=>a+num(t.profit),0);const gw=tr.filter(t=>num(t.profit)>0).reduce((a,t)=>a+num(t.profit),0),gl=-tr.filter(t=>num(t.profit)<0).reduce((a,t)=>a+num(t.profit),0);const rs=tr.filter(t=>t.R!=="");return{n,w,net,wr:n?100*w/n:0,pf:gl>0?gw/gl:(gw>0?Infinity:0),avgR:rs.length?rs.reduce((a,t)=>a+num(t.R),0)/rs.length:0}}
 function group(arr,f,order){const g={};arr.forEach(x=>{const k=f(x)||"Unknown";(g[k]=g[k]||[]).push(x)});const ks=order?order.filter(k=>g[k]).concat(Object.keys(g).filter(k=>!order.includes(k))):Object.keys(g);return ks.map(k=>[k,g[k]])}
 const isMonth=s=>{const d=t2d(s),n=new Date();return d&&d.getUTCFullYear()===n.getUTCFullYear()&&d.getUTCMonth()===n.getUTCMonth()};
-const startBal=()=>START_BAL_HINT-D.trades.reduce((a,t)=>a+num(t.profit),0);
+// start balance: from the bot's own "% of the balance" of a recent trade (2.24+), minus every trade up to it. No deposits assumed.
+const startBal=()=>{const T=D.trades,i=T.map((t,k)=>[Math.abs(num(t.pct_of_balance)),k]).slice(-10).sort((a,b)=>b[0]-a[0])[0];if(!i||i[0]<0.2)return 1120;const t=T[i[1]],after=100*num(t.profit)/num(t.pct_of_balance)+num(t.profit);return after-T.slice(0,i[1]+1).reduce((a,x)=>a+num(x.profit),0)};
 
 // ---------- tooltip ----------
 const tip=document.getElementById("tip");
@@ -220,6 +222,26 @@ function pDashboard(){const T=D.trades,m=T.filter(t=>isMonth(t.close_time)),ms=s
  <div class="paper mt"><h3>Account growth</h3><p class="sub">All bot trades added up \u00b7 line up = making money, dip = losing run</p>${ph(w=>equity(T,w))}</div>
  <div class="grid g2 mt"><div class="paper"><h3>Profit by timeframe</h3><p class="sub">All trades \u00b7 blue = profit, red = loss</p>${ph(w=>hbars(tfRows,{fmt:fmt$},w))}</div>
   <div class="paper"><h3>Daily calendar</h3><p class="sub">Each square is a day \u00b7 hover or tap for the day</p>${calendar(T)}</div></div>`}
+// what is open NOW, from the bot's KairiOpen.csv (2.27+), written and sent about every 5 minutes. The prices are MT5's at that moment.
+function openAge(){const s=(D.open||[]).find(x=>x.what==="STATUS"),d=s&&t2d(s.updated);return d?(Date.now()-d)/6e4:null}
+function pRunning(){const head=`<div class="pagehead"><h2>Running trades</h2><p>What is open in MT5 now. The bot sends it about every 5 minutes.</p></div>`,age=openAge();
+ if(age===null)return head+`<div class="paper"><div class="empty">No live data yet. This page needs bot version 2.27 or newer.</div></div>`;
+ const O=D.open.filter(x=>x.what==="OPEN"),W=D.open.filter(x=>x.what==="ORDER"),A=D.open.filter(x=>x.what==="WAIT"),sum=(l,k)=>l.reduce((a,x)=>a+num(x[k]),0);
+ const tot=sum(O,"profit"),risk=sum(O,"risk_money"),noSl=O.filter(x=>x.risk_money==="").length,win=O.filter(x=>num(x.profit)>0).length,late=age>15;
+ const st=(D.open.find(x=>x.what==="STATUS")||{}).updated,mins=Math.max(0,Math.round(age)),ago=mins>=60?Math.floor(mins/60)+" h "+mins%60+" min":mins+" min";
+ const arrowTxt=x=>x.arrow_gone==="yes"?`<span class="neg">Deleted by Kairi</span>`:(x.arrow_gone==="no"?"On the chart":"");
+ const lv=v=>v===""?"none":esc(v);
+ const tbl=(h,rows)=>`<div class="dg"><table><thead><tr>${h.map(x=>`<th style="padding:12px">${x}</th>`).join("")}</tr></thead><tbody>${rows.map(c=>`<tr>${c.map(x=>`<td>${x}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+ return head+`<div class="concl" style="margin:0 0 16px"><b class="${late?"neg":""}">${late?"Old data: ":"Updated "}${esc(pkt(st))}</b> (${ago} ago)${late?". Check that MT5 is running. These trades may have changed or closed since.":""}</div>
+ <div class="grid g5">${kpi("Total profit / loss now",fmt$(tot),pc(tot),null,`${O.length} open trade${O.length===1?"":"s"}`)}
+  ${kpi("Open trades",O.length,"",null,`${win} in profit \u00b7 ${O.length-win} not`)}
+  ${kpi("If every stop is hit",O.length?fmt$(-risk):"$0.00",pc(-risk),null,noSl?`<span class="neg">${noSl} trade(s) without a stop, not counted</span>`:`${Math.abs(sum(O,"risk_pct")).toFixed(1)}% of the balance`)}
+  ${kpi("Waiting orders",W.length,"",null,W.length?`${sum(W,"risk_pct").toFixed(1)}% more risk if filled`:"none")}
+  ${kpi("Arrows waiting for a plan",A.length,"",null,"recorded, not traded yet")}</div>
+ <div class="paper mt"><h3>Open trades</h3><p class="sub">\u00d7 risk = profit compared with what the trade risked at the start</p>${O.length?tbl(["Timeframe","Arrow","Side","Profit now","\u00d7 risk","Entry","Price now","Stop loss","Take profit","If stop is hit","Lot","SL from","Kairi arrow","Opened"],
+  O.map(x=>{const p=num(x.profit),k=-num(x.risk_money);return[`<span class="badge">${esc(x.timeframe)}</span>`,esc(x.type),esc(x.side),`<b class="${pc(p)}">${ico(p)}${fmt$(p)}</b>`,x.R_now===""?"":`<span class="${pc(num(x.R_now))}">${fmtX(num(x.R_now))}</span>`,esc(x.entry),esc(x.price_now),lv(x.stop),lv(x.target),x.risk_money===""?"no stop":`<span class="${pc(k)}">${fmt$(k)}</span>`,esc(x.lots),x.sl_source==="Kairi"?"Kairi":(x.sl_source?"Bot ("+esc(x.sl_source)+")":""),arrowTxt(x),esc(pkt(x.opened))]})):`<div class="empty">No open trades right now.</div>`}</div>
+ ${W.length?`<div class="paper mt"><h3>Waiting orders</h3><p class="sub">Orders at Kairi's entry. They become trades when the price gets there.</p>${tbl(["Timeframe","Arrow","Side","Order","Entry","Price now","Stop loss","Take profit","Risk","Lot","Placed"],W.map(x=>[`<span class="badge">${esc(x.timeframe)}</span>`,esc(x.type),esc(x.side),esc(x.note),esc(x.entry),esc(x.price_now),lv(x.stop),lv(x.target),x.risk_money===""?"":"$"+num(x.risk_money).toFixed(2),esc(x.lots),esc(pkt(x.opened))]))}</div>`:""}
+ ${A.length?`<div class="paper mt"><h3>Arrows waiting for a Kairi plan</h3><p class="sub">Not traded unless Kairi draws its entry, SL and TP for them.</p>${tbl(["Timeframe","Arrow","Side","Arrow candle","Seen"],A.map(x=>[`<span class="badge">${esc(x.timeframe)}</span>`,esc(x.type),esc(x.side),esc(pkt(x.arrow_candle)),esc(pkt(x.opened))]))}</div>`:""}`}
 function pTrades(){const pics={};(D.entries||[]).forEach(e=>pics[e.ticket]=e.picture);
  const outcome=t=>num(t.profit)>0.5?"Win":(num(t.profit)<-0.5?"Loss":"Break-even");
  const filters=[{key:"tf",label:"Timeframe",get:t=>t.timeframe,opts:TFS},{key:"side",label:"Side",get:t=>t.side,opts:["BUY","SELL"]},{key:"out",label:"Result",get:outcome,opts:["Win","Loss","Break-even"]},{key:"ses",label:"Session",get:t=>session(t.open_time),opts:SES},{key:"per",label:"Period",get:t=>isMonth(t.close_time)?"This month":"Earlier",opts:["This month","Earlier"]}];
@@ -283,14 +305,14 @@ function pGuide(){const st=(D.story||[]);const fin=st.filter(x=>x.ended&&!/still
   <div class="concl">Trades from this arrow: <b>${o.s.n}</b>, won ${o.s.w}, net <b class="${pc(o.s.net)}">${fmt$(o.s.net)}</b>, average ${fmtX(o.s.avgR)}\u00d7 risk</div>`:""}${o&&o.pic?`<p style="margin:12px 0 0"><button class="picbtn" data-shot="${esc(o.pic)}">See the newest real example</button></p>`:""}</div>`;
  return `<div class="pagehead"><h2>Arrow guide</h2><p>Every kind of arrow and marker Kairi draws, what it means, and what the bot does with it. Numbers update live.</p></div>
  <div class="grid g2">
- ${card("1 \u00b7 Main arrow \u2191 / \u2193","The <b>main signal</b>: Kairi sees a turn of the big structure. Blue up = BUY, red down = SELL.","Big arrow under a low (BUY) or above a high (SELL)","traded (Main). Kairi WAITING \u2192 limit or stop at Kairi's entry; Kairi ACTIVE \u2192 market; no Kairi plan \u2192 market with the bot's own SL/TP.",M)}
+ ${card("1 \u00b7 Main arrow \u2191 / \u2193","The <b>main signal</b>: Kairi sees a turn of the big structure. Blue up = BUY, red down = SELL.","Big arrow under a low (BUY) or above a high (SELL)","traded (Main). Kairi WAITING \u2192 limit or stop at Kairi's entry; Kairi ACTIVE \u2192 market; no Kairi plan \u2192 waits for the plan, or market with the bot's own SL/TP (your setting).",M)}
  ${card("2 \u00b7 Minor (continuation) arrow \u2191 / \u2193","A <b>continuation signal</b>: the trend goes on after a small pullback.","Smaller arrow, in the trend's direction","traded (Minor), same rules as the Main arrow.",N)}
  ${card("3 \u00b7 Small dots","The <b>small swing highs and lows</b> of Kairi's structure, joined by dotted zig-zag lines.","Small dots on candle highs/lows","recorded only, never traded.",null)}
  ${card("4 \u00b7 Major swings","The <b>big swing highs and lows</b>. They make Kairi's \u201cLast Major High / Last Major Low\u201d lines.","Major swing markers + major zig-zag lines","recorded; used as structure (stop ideas), never traded.",null)}
  ${card("5 \u00b7 Info box, square and circle","Kairi's <b>card for its newest Main arrow</b>: \u201cGUARDEER KAIRI // BUY 3634.763 \u00b7 AGE 0H 10M \u00b7 ANCHOR DELTA +883P\u201d = the arrow's price, its age, and how far the price has moved. The square marks the turn candle; the circle animates the active arrow.","Box at the top, square on the turn candle, glowing circle","painted (a picture), so it can't be read as text \u2014 it is in every chart picture.",null)}
  ${card("6 \u00b7 Plan lines and panel (not arrows)","<b>Plan lines</b>: Kairi's entry, SL and TP. <b>Waiting</b> = Kairi waits for the price to reach its entry; <b>Active</b> = Kairi is in the trade. The <b>panel</b> says Scanning / Waiting / MAIN BUY active / SL hit.","Horizontal lines with ENTRY / SL / TP, panel top-left","decides HOW to enter: Waiting \u2192 limit/stop, Active \u2192 market. The panel story is recorded.",null)}
  </div>${pan?`<p class="note" style="color:var(--text-2);margin-top:12px">Dots, swings and the info box are visible in any chart picture, e.g. <button class="picbtn" data-shot="${esc(pan)}">open a recent picture</button></p>`:""}`}
-const PAGES={Dashboard:["\u25a6",pDashboard],Trades:["\u2261",pTrades],Arrows:["\u2197",pArrows],"Arrow guide":["\u2139",pGuide],"What we're learning":["\u2605",pLearning],"ICT view":["\u25ce",pICT]};
+const PAGES={Dashboard:["\u25a6",pDashboard],"Running trades":["\u25b6",pRunning],Trades:["\u2261",pTrades],Arrows:["\u2197",pArrows],"Arrow guide":["\u2139",pGuide],"What we're learning":["\u2605",pLearning],"ICT view":["\u25ce",pICT]};
 
 // ---------- render + events ----------
 function render(){PEND=[];OPENMENU=null;document.getElementById("view").innerHTML=PAGES[PAGE][1]();drawCharts();
@@ -322,10 +344,11 @@ async function tryKey(k){KEY=(k||"").trim();if(!KEY)return"Paste the key";
 // file per check, so data in GitHub is normally 0-35 minutes old (2.25 sends the heartbeat first; 2.24 up to ~60).
 async function lastUpload(){try{const r=await fetch("https://api.github.com/repos/"+REPO+"/commits?per_page=1",{headers:{"Authorization":"Bearer "+KEY,"Accept":"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"},cache:"no-store"});if(!r.ok)return null;const j=await r.json();return j[0]?new Date(j[0].commit.committer.date):null}catch(e){return null}}
 async function getData(){const pick=p=>FILES.filter(f=>f.startsWith(p)&&f.endsWith(".csv")),many=async l=>(await Promise.all(l.map(csv))).flat();
- const [a,b,up]=await Promise.all([Promise.all(["KairiTrades.csv","KairiSignals2.csv","KairiEntries.csv","KairiRuns.csv"].map(csv)),Promise.all([many(pick("KairiArrowStory_")),many(pick("KairiBias_"))]),lastUpload()]);
+ const [a,b,up]=await Promise.all([Promise.all(["KairiTrades.csv","KairiSignals2.csv","KairiEntries.csv","KairiRuns.csv"].map(csv).concat(FILES.includes("KairiOpen.csv")?[csv("KairiOpen.csv")]:[])),Promise.all([many(pick("KairiArrowStory_")),many(pick("KairiBias_"))]),lastUpload()]);
  if(!a[3].length&&D.runs&&D.runs.length)return false;           // a failed read: keep what is on screen
- [D.trades,D.signals,D.entries,D.runs]=a;[D.story,D.bias]=b;D.upload=up;D.loaded=new Date();return true}
-function showStatus(){const lr=D.runs.slice(-1)[0]||{},hb=t2d(lr.server_time),age=hb?(Date.now()-hb)/6e4:1e9;
+ [D.trades,D.signals,D.entries,D.runs]=a;if(a[4]&&a[4].length)D.open=a[4];[D.story,D.bias]=b;D.upload=up;D.loaded=new Date();return true}
+function showStatus(){let lr=D.runs.slice(-1)[0]||{};const os=(D.open||[]).find(x=>x.what==="STATUS");if(os&&t2d(os.updated)>(t2d(lr.server_time)||0))lr={server_time:os.updated};   // 2.27: the newest sign of life
+ const hb=t2d(lr.server_time),age=hb?(Date.now()-hb)/6e4:1e9;
  const col=age<=75?"--good":(age<=120?"--warning":"--critical");
  document.getElementById("upl").textContent=D.upload?" \u00b7 last upload "+pktD(D.upload):"";
  const h=Math.floor(age/60),m=Math.round(age%60),ago=h?h+" h "+m+" min":m+" min";
@@ -341,9 +364,11 @@ async function refresh(){if(document.hidden||!KEY)return;
  const open=[...document.querySelectorAll("tr[data-det]:not([hidden])")].map(x=>x.dataset.det),y=scrollY;
  render();open.forEach(k=>{const d=document.querySelector(`tr[data-det="${k}"]`);if(d)d.hidden=false});scrollTo(0,y)}
 let RF=0;function autoRefresh(){clearInterval(RF);RF=setInterval(refresh,5*60e3);
+ setInterval(async()=>{if(document.hidden||PAGE!=="Running trades"||!FILES.includes("KairiOpen.csv"))return;const o=await csv("KairiOpen.csv");if(!o.length)return;D.open=o;showStatus();   // this page: every minute
+  if(PAGE==="Running trades"&&document.getElementById("shot").hidden){const b=[...document.querySelectorAll("#view .dg")].map(x=>x.scrollLeft),y=scrollY;render();document.querySelectorAll("#view .dg").forEach((x,i)=>x.scrollLeft=b[i]||0);scrollTo(0,y)}},60e3);
  document.addEventListener("visibilitychange",()=>{if(!document.hidden&&D.loaded&&Date.now()-D.loaded>5*60e3)refresh()})}
 async function load(){await getData();showStatus();
- document.getElementById("drawer").innerHTML=Object.entries(PAGES).map(([k,[ic]])=>`<button data-p="${esc(k)}"><span class="ico">${ic}</span>${esc(k)}</button>`).join("")+`<div class="foot">Live from your private data. The bot uploads about every 30 minutes; this page re-checks every 5 minutes by itself. Times are your time (Pakistan).<br><br><a href="#" id="out">Remove key from this browser</a></div>`;
+ document.getElementById("drawer").innerHTML=Object.entries(PAGES).map(([k,[ic]])=>`<button data-p="${esc(k)}"><span class="ico">${ic}</span>${esc(k)}</button>`).join("")+`<div class="foot">Live from your private data. Running trades arrive about every 5 minutes, the rest about every 30; this page re-checks every 5 minutes by itself. Times are your time (Pakistan).<br><br><a href="#" id="out">Remove key from this browser</a></div>`;
  document.getElementById("out").onclick=e=>{e.preventDefault();try{localStorage.removeItem("kdKey")}catch(x){}location.reload()};
  try{const p=localStorage.getItem("kdPage");if(p&&PAGES[p])PAGE=p}catch(e){}render();autoRefresh()}
 async function start(){let saved="";try{saved=localStorage.getItem("kdKey")||""}catch(e){}
