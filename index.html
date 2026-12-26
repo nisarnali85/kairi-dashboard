@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-uByrevX8pO1AVLR+H5CQIqWuDog3iBkMll7b4UAVwDo='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src blob: data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-RnOagRWOcbq9ECNtCe8bOESYWXZdN9B8dRtfOZOsBc4='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src blob: data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kairi auto-trader</title>
@@ -57,6 +57,7 @@ main{flex:1;min-width:0;padding:24px}@media (max-width:600px){main{padding:14px}
 .plain{font-size:15px;line-height:1.65}.plain b{font-weight:500}
 .concl{font-size:13px;color:var(--text);background:var(--paper-2);border-radius:8px;padding:8px 12px;margin:12px 0 0}
 .mt{margin-top:16px}
+.badge.b{background:var(--primary-soft);color:var(--primary)}
 /* charts */
 svg{display:block;max-width:100%;overflow:visible}
 .axis text{fill:var(--text-3);font-size:11px}.gridl{stroke:var(--grid)}.zero{stroke:var(--text-3)}
@@ -128,7 +129,7 @@ svg{display:block;max-width:100%;overflow:visible}
 // TRUE drawdown needs every minute's price of every open trade: measured by Claude, written in TRUE_DD.
 const REPO="nisarnali85/kairi-data";
 // Problems page: claude/problems.json and claude/kairi_pictures.csv in the same private repo, written by Claude.
-const TRUE_DD={value:"17.1%",measured:"23 Dec 2026, estimated balance"};
+const TRUE_DD={value:"17.1%",measured:"24 Dec 2026"};
 const TFS=["M1","M5","M15","M30","H1","H4","D1"],SES=["Asian","London","New York","Outside"];
 let KEY="",FILES=[],PAGE="Dashboard";const D={};
 
@@ -143,6 +144,7 @@ const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","De
 const h12=(k,sec)=>{const h=k.getUTCHours();return(h%12||12)+":"+String(k.getUTCMinutes()).padStart(2,"0")+(sec?":"+String(k.getUTCSeconds()).padStart(2,"0"):"")+(h<12?" am":" pm")};
 function pktD(d,sec){return !d||isNaN(d)?"":h12(new Date(+d+5*3600e3),sec)}
 function pkt(s){const d=t2d(s);if(!d)return s||"";const k=new Date(+d+5*3600e3);return k.getUTCDate()+" "+MON[k.getUTCMonth()]+" "+h12(k)}
+const pktDay=d=>{const k=new Date(+d+5*3600e3);return k.getUTCDate()+" "+MON[k.getUTCMonth()]};
 const agoTxt=ms=>{const x=Math.max(0,Math.round(ms/1e3)),m=Math.floor(x/60),h=Math.floor(m/60);return x<60?x+" seconds":(m<60?m+(m===1?" minute":" minutes"):(h<48?h+" h "+m%60+" min":Math.floor(h/24)+" days"))};
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmt$=v=>(v>=0?"+":"\u2212")+"$"+Math.abs(v).toFixed(2);
@@ -152,8 +154,31 @@ const ico=v=>v>0.1?"\u2713 ":(v<-0.1?"\u2717 ":"\u2013 ");
 function stats(tr){const n=tr.length,w=tr.filter(t=>num(t.profit)>0).length,net=tr.reduce((a,t)=>a+num(t.profit),0);const gw=tr.filter(t=>num(t.profit)>0).reduce((a,t)=>a+num(t.profit),0),gl=-tr.filter(t=>num(t.profit)<0).reduce((a,t)=>a+num(t.profit),0);const rs=tr.filter(t=>t.R!=="");return{n,w,net,wr:n?100*w/n:0,pf:gl>0?gw/gl:(gw>0?Infinity:0),avgR:rs.length?rs.reduce((a,t)=>a+num(t.R),0)/rs.length:0}}
 function group(arr,f,order){const g={};arr.forEach(x=>{const k=f(x)||"Unknown";(g[k]=g[k]||[]).push(x)});const ks=order?order.filter(k=>g[k]).concat(Object.keys(g).filter(k=>!order.includes(k))):Object.keys(g);return ks.map(k=>[k,g[k]])}
 const isMonth=s=>{const d=t2d(s),n=new Date();return d&&d.getUTCFullYear()===n.getUTCFullYear()&&d.getUTCMonth()===n.getUTCMonth()};
-// start balance: from the bot's own "% of the balance" of a recent trade (2.24+), minus every trade up to it. No deposits assumed.
-const startBal=()=>{const T=D.trades,i=T.map((t,k)=>[Math.abs(num(t.pct_of_balance)),k]).slice(-10).sort((a,b)=>b[0]-a[0])[0];if(!i||i[0]<0.2)return 1120;const t=T[i[1]],after=100*num(t.profit)/num(t.pct_of_balance)+num(t.profit);return after-T.slice(0,i[1]+1).reduce((a,x)=>a+num(x.profit),0)};
+// The trades file was started by an old bot version: its first line misses the names of the last columns.
+const XCOL=["sl_source","tp_source","planned_rr","kairi_tp","reached_kairi_tp","best_R","worst_R","reached_2R","reached_3R","arrow_late_candles","pct_of_balance"];
+function fixTrades(){D.trades.forEach(t=>{if(t.sl_source===undefined)XCOL.forEach((k,i)=>t[k]=t._c[16+i]??"")})}
+// deposits, withdrawals and balance resets, recorded by the bot (2.29+). Trades opened before the last one are "earlier account".
+const cash=()=>(D.balance||[]).filter(x=>/DEPOSIT|WITHDRAWAL|CREDIT/.test(x.event)&&x.deal_time).sort((a,b)=>t2d(a.deal_time)-t2d(b.deal_time));
+const balNow=()=>{const b=(D.balance||[]).slice(-1)[0];return b?num(b.balance_now):null};
+// a balance change counts as a reset only when bot trades were closed before it
+const resetAt=()=>{const c=cash().filter(x=>D.trades.some(t=>+t2d(t.close_time)<+t2d(x.deal_time)));return c.length?t2d(c[c.length-1].deal_time):null};
+// balance before the first bot trade: from the bot's own "% of the balance" of one trade, minus every trade before it (trades before a balance change only)
+const startBal=()=>{const c=cash()[0]&&D.trades.some(t=>+t2d(t.close_time)<+t2d(cash()[0].deal_time))?+t2d(cash().find(x=>D.trades.some(t=>+t2d(t.close_time)<+t2d(x.deal_time))).deal_time):Infinity,T=D.trades.filter(t=>+t2d(t.close_time)<c),i=T.map((t,k)=>[Math.abs(num(t.pct_of_balance)),k]).slice(-10).sort((a,b)=>b[0]-a[0])[0];if(!i||i[0]<0.2)return 1120;const t=T[i[1]],before=100*num(t.profit)/num(t.pct_of_balance);return before-T.slice(0,i[1]).reduce((a,x)=>a+num(x.profit),0)};
+// result of a group of trades in %: profit against the balance when the group starts. A balance change starts a new count; the parts are added.
+const pctOf=tr=>{const rs=cash().filter(x=>D.trades.some(t=>+t2d(t.close_time)<+t2d(x.deal_time))),cut=rs.map(x=>+t2d(x.deal_time)),seg=t=>cut.filter(c=>+t2d(t.close_time)>=c).length;let sum=0;
+ for(let k=0;k<=cut.length;k++){const g=tr.filter(t=>seg(t)===k);if(!g.length)continue;const all=D.trades.filter(t=>seg(t)===k),f=Math.min(...g.map(t=>+t2d(t.close_time))),add=a=>a.reduce((x,t)=>x+num(t.profit),0),r=rs[k-1];
+  const b0=k?num(r.balance_now)-add(all.filter(t=>+t2d(t.close_time)<=+t2d(r.logged_at))):startBal(),b=b0+add(all.filter(t=>+t2d(t.close_time)<f));if(b>0)sum+=100*add(g)/b}return sum};
+const slipped=t=>num(t.stop)<=0;
+// did the stop move to break-even? yes = the trade went 1x its risk into profit, or its stop closed it without a loss
+const beTxt=t=>{const d=t.side==="BUY"?1:-1,stopWin=/stop/i.test(t.closed_by)&&d*(num(t.exit)-num(t.entry))>=0;if(stopWin||num(t.best_R)>=1)return"\u2713";return t.best_R===""||t.best_R===undefined?"?":"\u2717"};
+// gold market: closed from Friday 22:00 to Sunday 23:00 UTC (winter; one hour earlier in summer), on 25 Dec and 1 Jan, and 22:00-23:00 every day
+function marketClosed(n){const y=n.getUTCFullYear(),dst=n>=nthSun(y,2,2,7)&&n<nthSun(y,10,1,6)?1:0,d=n.getUTCDay(),h=n.getUTCHours()+dst,md=(n.getUTCMonth()+1)*100+n.getUTCDate();return d===6||(d===5&&h>=22)||(d===0&&h<23)||h===22||md===1225||md===101}
+const officeOff=n=>{const k=new Date(+n+5*3600e3),h=k.getUTCHours();return k.getUTCDay()===0||k.getUTCDay()===6||h<13||h>=22};
+// Kairi's charts now: how far each one is behind (bot 2.29+). ok / late
+const charts=()=>(D.open||[]).filter(x=>x.what==="CHART").map(x=>{const[m,c]=(x.note||"").split(";").map(Number),ps={M1:1,M5:5,M15:15,M30:30,H1:60,H4:240,D1:1440}[x.timeframe]||1;return{tf:x.timeframe,min:m,copies:c,late:m>Math.max(10,2*ps)}}).sort((a,b)=>TFS.indexOf(a.tf)-TFS.indexOf(b.tf));
+const minTxt=m=>m<60?m+" min":Math.floor(m/60)+" h "+(m%60?m%60+" min":"");
+function chartCards(){const C=charts();if(!C.length)return`<div class="empty">Starts with bot version 2.29.</div>`;
+ return`<div class="biaslist">${TFS.map(tf=>{const c=C.find(x=>x.tf===tf);return`<div><span style="color:var(--text-2);font-size:12px">${tf}</span><b class="${!c?"no":(c.min<0?"":(c.late?"no":"ok"))}">${!c?"Not open":(c.min<0?"?":(c.late?"\u2717 Late":"\u2713 On time"))}</b><span style="font-size:12px;color:var(--text-2)">${!c?"no Kairi chart":(c.min<0?"cannot tell yet":(c.min?minTxt(c.min)+" behind":"no delay"))}${c&&c.copies>1?` \u00b7 ${c.copies-1} old cop${c.copies===2?"y":"ies"}`:""}</span></div>`}).join("")}</div>`}
 
 // ---------- tooltip ----------
 const tip=document.getElementById("tip");
@@ -215,11 +240,16 @@ function saveGS(id){try{const s=GS[id];localStorage.setItem("dg_"+id,JSON.string
 
 // ---------- pages ----------
 function kpi(lab,val,cls,prog,foot,met){return `<div class="paper kpi"><div class="lab">${lab}</div><div class="val ${cls||""}">${val}</div>${prog!=null?`<div class="bar"><i style="width:${Math.max(2,Math.min(100,prog))}%;background:${met?"var(--good)":"var(--critical)"}"></i></div>`:""}<div class="foot"><span>${foot}</span>${met!=null?`<span class="${met?"ok":"no"}">${met?"\u2713 met":"\u2717 not yet"}</span>`:""}</div></div>`}
-function pDashboard(){const T=D.trades,m=T.filter(t=>isMonth(t.close_time)),ms=stats(m),all=stats(T),mp=100*ms.net/startBal();
+// drawdown per month needs Claude's measurement (TRUE 1-minute): only the whole-period figure exists so far
+function monthTable(T){const g=group(T.slice().sort((a,b)=>t2d(a.close_time)-t2d(b.close_time)),t=>{const d=t2d(t.close_time);return MON[d.getUTCMonth()]+" "+d.getUTCFullYear()}),mk=(ok,x)=>`<span class="${ok?"ok":"no"}">${ok?"\u2713":"\u2717"} ${x}</span>`,dd=parseFloat(TRUE_DD.value),tot=pctOf(T);
+ return tableOf(["Month","Trades (goal 25)","Won","Result","In % (goal 10%)"],g.map(([k,a])=>{const x=stats(a),p=pctOf(a);return[`<b>${k}</b>`,mk(x.n>=25,x.n),`${x.w} (${x.wr.toFixed(0)}%)`,`<b class="${pc(x.net)}">${fmt$(x.net)}</b>`,mk(p>=10,p.toFixed(1)+"%")]}))+`<div class="concl">Biggest drop so far (goal 15% or less): ${mk(dd<=15,TRUE_DD.value)}. Result \u00f7 drop (goal 0.667 or more): ${mk(tot/dd>=.667,(tot/dd).toFixed(2))}. Measured on every minute up to ${TRUE_DD.measured}.</div>`}
+const tableOf=(h,rows)=>`<div class="dg"><table><thead><tr>${h.map(x=>`<th style="padding:12px">${x}</th>`).join("")}</tr></thead><tbody>${rows.map(c=>`<tr>${c.map(x=>`<td>${x}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+function pDashboard(){const T=D.trades,m=T.filter(t=>isMonth(t.close_time)),ms=stats(m),mp=pctOf(m),rs=resetAt(),nT=rs?T.filter(t=>+t2d(t.open_time)>=+rs):[],ns=stats(nT);
  const tfs=group(T,t=>t.timeframe,TFS).map(([k,ts])=>[k,stats(ts)]);const best=tfs.slice().sort((a,b)=>b[1].net-a[1].net);
  const tfRows=tfs.map(([k,x])=>[k,x.net,`${x.n} trades \u00b7 ${x.wr.toFixed(0)}% won`,`<b>${k}</b><br>${x.n} trades, ${x.w} won<br>Net ${fmt$(x.net)}`]);
  const pf=ms.pf===Infinity?"\u221e":ms.pf.toFixed(2);
  return `<div class="pagehead"><h2>Dashboard</h2><p>The important numbers only. Details are on the other pages.</p></div>
+ ${rs?`<div class="concl" style="margin:0 0 16px">The balance was changed on <b>${esc(pktDay(rs))}</b>. Since then: <b>${ns.n}</b> trades, <b class="${pc(ns.net)}">${fmt$(ns.net)}</b> (${pctOf(nT).toFixed(1)}%). Older trades stay in the lists as history.</div>`:""}
  <div class="grid g5">${kpi("Profit this month",fmt$(ms.net),pc(ms.net),100*mp/10,`${mp.toFixed(1)}% \u00b7 goal 10%`,mp>=10)}
   ${kpi("Trades this month",ms.n,"",100*ms.n/25,"goal 25",ms.n>=25)}
   ${kpi("Trades won",ms.wr.toFixed(0)+"%","",null,`${ms.w} of ${ms.n} this month`)}
@@ -227,6 +257,8 @@ function pDashboard(){const T=D.trades,m=T.filter(t=>isMonth(t.close_time)),ms=s
   ${kpi("Biggest drop",TRUE_DD.value,"",null,`goal 15% or less \u00b7 measured ${TRUE_DD.measured}`)}</div>
  <div class="paper mt plain">This month the bot made <b class="${pc(ms.net)}">${fmt$(ms.net)}</b> (${mp.toFixed(1)}%) from ${ms.n} trades. ${best.length?`Best timeframe so far: <b>${best[0][0]}</b> (${fmt$(best[0][1].net)}); weakest: <b>${best[best.length-1][0]}</b> (${fmt$(best[best.length-1][1].net)}).`:""}</div>
  <div class="paper mt"><h3>Account growth</h3><p class="sub">All bot trades added up \u00b7 line up = making money, dip = losing run</p>${ph(w=>equity(T,w))}</div>
+ <div class="paper mt"><h3>Month by month</h3><p class="sub">Against our four goals</p>${monthTable(T)}</div>
+ <div class="paper mt"><h3>Kairi's charts now</h3><p class="sub">A late chart draws its arrows late. The bot still trades them.</p>${chartCards()}</div>
  <div class="grid g2 mt"><div class="paper"><h3>Profit by timeframe</h3><p class="sub">All trades \u00b7 blue = profit, red = loss</p>${ph(w=>hbars(tfRows,{fmt:fmt$},w))}</div>
   <div class="paper"><h3>Daily calendar</h3><p class="sub">Each square is a day \u00b7 hover or tap for the day</p>${calendar(T)}</div></div>`}
 // what is open NOW, from the bot's KairiOpen.csv (2.27+), written and sent about every 5 minutes. The prices are MT5's at that moment.
@@ -239,17 +271,17 @@ function pRunning(){const head=`<div class="pagehead"><h2>Running trades</h2><p>
  const arrowTxt=x=>x.arrow_gone==="yes"?`<span class="neg">Deleted by Kairi</span>`:(x.arrow_gone==="no"?"On the chart":"");
  const lv=v=>v===""?"none":esc(v);
  const tbl=(h,rows)=>`<div class="dg"><table><thead><tr>${h.map(x=>`<th style="padding:12px">${x}</th>`).join("")}</tr></thead><tbody>${rows.map(c=>`<tr>${c.map(x=>`<td>${x}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
- return head+`<div class="concl" style="margin:0 0 16px"><b class="${late?"neg":""}">${late?"Old data: ":"Prices from "}${esc(pkt(st))}</b> (<span data-age="${esc(st)}">${ago}</span> ago)${late?". Check that MT5 is running. These trades may have changed or closed since.":""}</div>
+ return head+`<div class="concl" style="margin:0 0 16px"><b class="${late?"neg":""}">${late?"Old data: ":"Prices from "}${esc(pkt(st))}</b> (<span data-age="${esc(st)}">${ago}</span> ago)${late?". "+(marketClosed(new Date())?"The market is closed.":(officeOff(new Date())?"The iMac is off outside office hours.":"Check that MT5 is running."))+" These trades may have changed or closed since.":""}</div>
  <div class="grid g5">${kpi("Total profit / loss now",fmt$(tot),pc(tot),null,`${O.length} open trade${O.length===1?"":"s"}`)}
   ${kpi("Open trades",O.length,"",null,`${win} in profit \u00b7 ${O.length-win} not`)}
   ${kpi("If every stop is hit",O.length?fmt$(-risk):"$0.00",pc(-risk),null,noSl?`<span class="neg">${noSl} trade(s) without a stop, not counted</span>`:`${Math.abs(sum(O,"risk_pct")).toFixed(1)}% of the balance`)}
   ${kpi("Waiting orders",W.length,"",null,W.length?`${sum(W,"risk_pct").toFixed(1)}% more risk if filled`:"none")}
   ${kpi("Arrows waiting for a plan",A.length,"",null,"recorded, not traded yet")}</div>
- <div class="paper mt"><h3>Open trades</h3><p class="sub">\u00d7 risk = profit compared with what the trade risked at the start</p>${O.length?tbl(["Timeframe","Arrow","Side","Profit now","\u00d7 risk","Entry","Price now","Stop loss","Take profit","If stop is hit","Lot","SL from","Kairi arrow","Opened"],
-  O.map(x=>{const p=num(x.profit),k=-num(x.risk_money);return[`<span class="badge">${esc(x.timeframe)}</span>`,esc(x.type),esc(x.side),`<b class="${pc(p)}">${ico(p)}${fmt$(p)}</b>`,x.R_now===""?"":`<span class="${pc(num(x.R_now))}">${fmtX(num(x.R_now))}</span>`,esc(x.entry),esc(x.price_now),lv(x.stop),lv(x.target),x.risk_money===""?"no stop":`<span class="${pc(k)}">${fmt$(k)}</span>`,esc(x.lots),x.sl_source==="Kairi"?"Kairi":(x.sl_source?"Bot ("+esc(x.sl_source)+")":""),arrowTxt(x),esc(pkt(x.opened))]})):`<div class="empty">No open trades right now.</div>`}</div>
+ <div class="paper mt"><h3>Open trades</h3><p class="sub">\u00d7 risk = profit compared with what the trade risked at the start</p>${O.length?tbl(["Timeframe","Arrow","Side","Profit now","\u00d7 risk","Entry","Price now","Stop loss","Take profit","If stop is hit","Lot","Break-even","SL from","Kairi arrow","Opened"],
+  O.map(x=>{const p=num(x.profit),k=-num(x.risk_money);return[`<span class="badge">${esc(x.timeframe)}</span>`,esc(x.type),esc(x.side),`<b class="${pc(p)}">${ico(p)}${fmt$(p)}</b>`,x.R_now===""?"":`<span class="${pc(num(x.R_now))}">${fmtX(num(x.R_now))}</span>`,esc(x.entry),esc(x.price_now),lv(x.stop),lv(x.target),x.risk_money===""?"no stop":`<span class="${pc(k)}">${fmt$(k)}</span>`,esc(x.lots),num(x.stop)>0&&(x.side==="BUY"?1:-1)*(num(x.stop)-num(x.entry))>=0?`<span class="ok">\u2713 safe</span>`:"\u2717 not yet",x.sl_source==="Kairi"?"Kairi":(x.sl_source?"Bot ("+esc(x.sl_source)+")":""),arrowTxt(x),esc(pkt(x.opened))]})):`<div class="empty">No open trades right now.</div>`}</div>
  ${W.length?`<div class="paper mt"><h3>Waiting orders</h3><p class="sub">Orders at Kairi's entry. They become trades when the price gets there.</p>${tbl(["Timeframe","Arrow","Side","Order","Entry","Price now","Stop loss","Take profit","Risk","Lot","Placed"],W.map(x=>[`<span class="badge">${esc(x.timeframe)}</span>`,esc(x.type),esc(x.side),esc(x.note),esc(x.entry),esc(x.price_now),lv(x.stop),lv(x.target),x.risk_money===""?"":"$"+num(x.risk_money).toFixed(2),esc(x.lots),esc(pkt(x.opened))]))}</div>`:""}
  ${A.length?`<div class="paper mt"><h3>Arrows waiting for a Kairi plan</h3><p class="sub">Not traded unless Kairi draws its entry, SL and TP for them.</p>${tbl(["Timeframe","Arrow","Side","Arrow candle","Seen"],A.map(x=>[`<span class="badge">${esc(x.timeframe)}</span>`,esc(x.type),esc(x.side),esc(pkt(x.arrow_candle)),esc(pkt(x.opened))]))}</div>`:""}`}
-function pTrades(){const pics={};(D.entries||[]).forEach(e=>pics[e.ticket]=e.picture);
+function pTrades(){const pics={},ent={},dl={},pw={};(D.entries||[]).forEach(e=>{pics[e.ticket]=e.picture;ent[e.ticket]=e});(D.delay||[]).filter(x=>x.event==="entry").forEach(x=>dl[x.ticket]=x.minutes_behind);(D.watch||[]).forEach(x=>(pw[x.ticket]=pw[x.ticket]||[]).push(x));
  const outcome=t=>num(t.profit)>0.5?"Win":(num(t.profit)<-0.5?"Loss":"Break-even");
  const filters=[{key:"tf",label:"Timeframe",get:t=>t.timeframe,opts:TFS},{key:"side",label:"Side",get:t=>t.side,opts:["BUY","SELL"]},{key:"out",label:"Result",get:outcome,opts:["Win","Loss","Break-even"]},{key:"ses",label:"Session",get:t=>session(t.open_time),opts:SES},{key:"per",label:"Period",get:t=>isMonth(t.close_time)?"This month":"Earlier",opts:["This month","Earlier"]}];
  FILTERS.trades=filters;
@@ -259,21 +291,50 @@ function pTrades(){const pics={};(D.entries||[]).forEach(e=>pics[e.ticket]=e.pic
   {key:"side",label:"Side",sort:t=>t.side,cell:t=>esc(t.side),text:t=>t.side},
   {key:"res",label:"Result",sort:t=>num(t.profit),cell:t=>`<b>${ico(num(t.profit))}${fmt$(num(t.profit))}</b>`,cls:t=>pc(num(t.profit))},
   {key:"r",label:"\u00d7 risk",sort:t=>num(t.R),cell:t=>t.R!==""?fmtX(num(t.R)):"",cls:t=>pc(num(t.R))},
+  {key:"entry",label:"Entry",sort:t=>num(t.entry),cell:t=>esc(t.entry)},{key:"sl",label:"Stop loss",sort:t=>num(t.stop),cell:t=>slipped(t)?"not recorded":esc(t.stop)},
+  {key:"tp",label:"Take profit",sort:t=>num(t.target),cell:t=>num(t.target)>0?esc(t.target):"not recorded"},
+  {key:"by",label:"Closed by",sort:t=>t.closed_by,cell:t=>esc(t.closed_by.replace(/ \(broker.*\)/,"")),text:t=>t.closed_by},
+  {key:"be",label:"Break-even",sort:t=>beTxt(t),cell:t=>beTxt(t),text:t=>beTxt(t)},
   {key:"ses",label:"Session",sort:t=>SES.indexOf(session(t.open_time)),cell:t=>session(t.open_time),text:t=>session(t.open_time)}];
- const det=t=>{const pic=(pics[t.position]||"").split(" ").find(x=>x.endsWith(".png"));return `<dl><div><dt>Opened</dt><dd>${esc(pkt(t.open_time))}</dd></div><div><dt>Entry</dt><dd>${esc(t.entry)}</dd></div><div><dt>Stop loss</dt><dd>${esc(t.stop)}</dd></div><div><dt>Take profit</dt><dd>${esc(t.target)}</dd></div><div><dt>Closed at</dt><dd>${esc(t.exit)}</dd></div><div><dt>Closed by</dt><dd>${esc(t.closed_by.replace(" (broker; bot was off)"," (while the bot was off)"))}</dd></div><div><dt>Lasted</dt><dd>${esc(t.minutes)} min</dd></div></dl>${pic?`<button class="picbtn" data-shot="${esc(pic)}">See chart picture</button>`:""}`};
- return `<div class="pagehead"><h2>Trades</h2><p>Every closed trade. Click a column to sort, use the filters, tap a row for details.</p></div><div class="paper">${dataGrid("trades",cols,D.trades,filters,det)}</div>`}
+ const det=t=>{const pic=(pics[t.position]||"").split(" ").find(x=>x.endsWith(".png"));return `<dl><div><dt>Opened</dt><dd>${esc(pkt(t.open_time))}</dd></div><div><dt>Entry</dt><dd>${esc(t.entry)}</dd></div><div><dt>Stop loss</dt><dd>${esc(t.stop)}</dd></div><div><dt>Take profit</dt><dd>${esc(t.target)}</dd></div><div><dt>Closed at</dt><dd>${esc(t.exit)}</dd></div><div><dt>Closed by</dt><dd>${esc(t.closed_by.replace(" (broker; bot was off)"," (while the bot was off)"))}</dd></div><div><dt>Lasted</dt><dd>${esc(t.minutes)} min</dd></div><div><dt>Kairi chart was behind</dt><dd>${dl[t.position]!==undefined&&dl[t.position]!==""?esc(minTxt(+dl[t.position])):"not recorded"}</dd></div></dl>${ent[t.position]?`<p style="margin:0 0 10px;color:var(--text-2)">${esc(ent[t.position].kairi_plan==="none"?"No Kairi plan. The bot used its own stop and target.":(ent[t.position].kairi_plan.includes(t.side==="BUY"?" SELL ":" BUY ")?"Kairi had no plan for this side, so the bot used its own stop and target. Kairi's plan on the chart was the other way: ":"")+ent[t.position].kairi_plan)}</p>`:`<p style="margin:0 0 10px;color:var(--text-3)">Early trade: the bot did not write down the setup yet.</p>`}${slipped(t)?`<p style="margin:0 0 10px;color:var(--text-3)">The stop of this trade was not saved, so "\u00d7 risk" cannot be calculated.</p>`:""}${(pw[t.position]||[]).map(x=>`<p style="margin:0 0 6px;color:var(--text-2)">${esc(pkt(x.logged_at))}: Kairi's plan: ${esc(x.now)}${x.opposite_arrow_since_open==="yes"?", after an opposite arrow":""}</p>`).join("")}${pic?`<button class="picbtn" data-shot="${esc(pic)}">See chart picture</button>`:""}`};
+ return `<div class="pagehead"><h2>Trades</h2><p>Every closed trade. Click a column to sort, use the filters, tap a row for details. Break-even: \u2713 = the stop was moved so the trade could not lose, \u2717 = never got that far, ? = not recorded.</p></div><div class="paper">${dataGrid("trades",cols,D.trades,filters,det)}</div>`}
 function pArrows(){const story={};(D.story||[]).forEach(s=>story[s.timeframe+"|"+s.candle_time+"|"+s.side]=s);
- const rows=D.signals.map(s=>{const side=/Buy/.test(s.type)?"BUY":"SELL",st=story[s.timeframe+"|"+s.candle_time+"|"+side]||{};return Object.assign({},s,{side,st,dec:/TRADED|LIMIT ORDER|STOP ORDER/.test(s.result)?"Traded":"Skipped",end:st.ended==="vanished"?"Deleted by Kairi":(st.ended?(/still on/.test(st.ended)?"Still open":"Stayed"):"Unknown"),kind:/Main/.test(s.type)?"Main":"Minor"})});
- const filters=[{key:"tf",label:"Timeframe",get:x=>x.timeframe,opts:TFS},{key:"dec",label:"Bot",get:x=>x.dec,opts:["Traded","Skipped"]},{key:"end",label:"Arrow",get:x=>x.end,opts:["Deleted by Kairi","Stayed","Still open","Unknown"]},{key:"kind",label:"Type",get:x=>x.kind,opts:["Main","Minor"]},{key:"side",label:"Side",get:x=>x.side,opts:["BUY","SELL"]}];
+ const rows=D.signals.map(s=>{const side=/Buy/.test(s.type)?"BUY":"SELL",st=story[s.timeframe+"|"+s.candle_time+"|"+side]||{};return Object.assign({},s,{side,st,dec:/^(LIMIT|STOP) ORDER/.test(s.result)?"Waiting order":(/TRADED/.test(s.result)?"Traded":"Skipped"),end:st.ended==="vanished"?"Deleted by Kairi":(st.ended?(/still on/.test(st.ended)?"Still open":"Stayed"):"Unknown"),kind:/Main/.test(s.type)?"Main":"Minor"})});
+ const filters=[{key:"tf",label:"Timeframe",get:x=>x.timeframe,opts:TFS},{key:"dec",label:"Bot",get:x=>x.dec,opts:["Traded","Waiting order","Skipped"]},{key:"end",label:"Arrow",get:x=>x.end,opts:["Deleted by Kairi","Stayed","Still open","Unknown"]},{key:"kind",label:"Type",get:x=>x.kind,opts:["Main","Minor"]},{key:"side",label:"Side",get:x=>x.side,opts:["BUY","SELL"]}];
  FILTERS.arrows=filters;
  const cols=[{key:"date",label:"Seen",sort:x=>+t2d(x.seen_at),cell:x=>esc(pkt(x.seen_at)),text:x=>pkt(x.seen_at)},
   {key:"tf",label:"Timeframe",sort:x=>TFS.indexOf(x.timeframe),cell:x=>`<span class="badge">${esc(x.timeframe)}</span>`,text:x=>x.timeframe},
   {key:"type",label:"Arrow",sort:x=>x.type,cell:x=>esc(x.type),text:x=>x.type},
-  {key:"dec",label:"Bot",sort:x=>x.dec,cell:x=>`<span class="badge ${x.dec==="Traded"?"t":""}">${x.dec==="Traded"?"\u2713 Traded":"Skipped"}</span>`,text:x=>x.dec},
+  {key:"dec",label:"Bot",sort:x=>x.dec,cell:x=>`<span class="badge ${x.dec==="Traded"?"t":""}">${x.dec==="Traded"?"\u2713 Traded":x.dec}</span>`,text:x=>x.dec},
   {key:"end",label:"Arrow ended",sort:x=>x.end,cell:x=>esc(x.end),text:x=>x.end},
   {key:"why",label:"Why / what the bot did",sort:x=>x.result,cell:x=>esc(x.result.length>70?x.result.slice(0,70)+"\u2026":x.result),cls:()=>"wide",text:x=>x.result}];
  const det=x=>{const pic=(x.st.picture||"").split(" ").find(p=>p.endsWith(".png"));return `<dl><div><dt>Arrow candle</dt><dd>${esc(pkt(x.candle_time))}</dd></div><div><dt>Session</dt><dd>${session(x.seen_at)}</dd></div><div><dt>Kairi plan when it appeared</dt><dd>${esc(x.st.plan_when_arrow_appeared||"not recorded")}</dd></div><div><dt>Kairi plan</dt><dd>${esc(x.st.kairi_plan||"none")}</dd></div><div><dt>Lived</dt><dd>${esc(x.st.life_minutes?x.st.life_minutes+" min":"")}</dd></div></dl><p style="margin:0 0 10px;color:var(--text-2)">${esc(x.result)}</p>${pic?`<button class="picbtn" data-shot="${esc(pic)}">See chart picture</button>`:""}`};
  return `<div class="pagehead"><h2>Kairi arrows</h2><p>Every arrow Kairi drew and what the bot did with it.</p></div><div class="paper">${dataGrid("arrows",cols,rows,filters,det)}</div>`}
+const SURE={proven:["g","Proven"],likely:["b","Likely"],maybe:["y","Not sure"]};
+function pHow(){const L=D.learn;if(!L)return`<div class="pagehead"><h2>How Kairi works</h2></div><div class="paper"><div class="empty">The findings could not be read.</div></div>`;
+ const e=L.example||{},W=D.watch||[],opp=W.filter(x=>x.opposite_arrow_since_open==="yes"),kept=new Set(opp.filter(x=>x.now==="same plan").map(x=>x.ticket)),left=new Set(opp.filter(x=>x.now!=="same plan").map(x=>x.ticket));
+ return `<div class="pagehead"><h2>How Kairi works</h2><p>What we found out by comparing Kairi with the real prices. Kairi's own code is hidden. Based on ${esc(L.basis)}.</p></div>
+ <div class="grid g2"><div class="paper"><h3>Kairi's plan in one picture</h3><p class="sub">${esc(e.side)} ${esc(e.tf)}, ${esc(e.date)}, with the real prices</p>${ph(w=>planSketch(e,w))}</div>
+ <div class="paper"><h3>The three rules we proved</h3><ol class="steps"><li><b>Stop loss:</b> just behind a Major swing, exactly $0.03 further.</li><li><b>Take profit:</b> 62.5% of the way from that swing to the big swing on the other side.</li><li><b>Entry:</b> a round price between them. Kairi waits for the price to come back to it.</li></ol><div class="concl">${esc(L.style)}</div></div></div>
+ <div class="paper mt"><h3>Step by step</h3><p class="sub">What Kairi does, how sure we are, and whether our own bot can do it</p>${L.steps.map((x,i)=>`<div class="rowl"><span class="badge ${(SURE[x.s]||["y"])[0]}">${(SURE[x.s]||["","?"])[1]}</span><div><b>${i+1}. ${esc(x.n)}</b><p>${esc(x.rule)}</p><small>Proof: ${esc(x.proof)}</small><br><small>Our bot: ${esc(x.bot)}</small></div></div>`).join("")}</div>
+ <div class="grid g2 mt"><div class="paper"><h3>Do Kairi's plans make money?</h3><p class="sub">Its plans alone, without our rules</p><p style="margin:0">${esc(L.result.text)}</p><div class="bar" style="background:var(--neg)"><i style="width:${100*L.result.won/(L.result.won+L.result.lost)}%;background:var(--pos)"></i></div><div class="foot" style="display:flex;justify-content:space-between;font-size:12px"><span class="pos">${L.result.won} reached the target</span><span class="neg">${L.result.lost} hit the stop</span></div></div>
+ <div class="paper"><h3>After an opposite arrow</h3><p class="sub">Does Kairi keep its plan? Counted live by the bot from version 2.29</p>${kept.size+left.size?`<p style="margin:0">Kept in <b>${[...kept].filter(t=>!left.has(t)).length}</b> trades, changed or removed in <b>${left.size}</b>.</p>`:`<div class="empty">No case recorded yet.</div>`}</div></div>
+ <div class="grid g2 mt"><div class="paper"><h3>What we do not know yet</h3><ul class="steps">${L.unknown.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div>
+ <div class="paper"><h3>The way to our own bot</h3>${L.next.map(x=>`<div class="rowl"><span class="badge ${x.s==="done"?"g":(x.s==="next"?"b":"")}">${x.s==="done"?"Done":(x.s==="next"?"Next":"Later")}</span><div>${esc(x.t)}</div></div>`).join("")}</div></div>
+ <p class="sub" style="color:var(--text-3)">Updated by Claude ${esc(pkt(L.updated))}, each time you ask to check the Kairi data.</p>`}
+// swing - stop - entry - target - big swing, drawn to scale
+function planSketch(e,W){if(!e.big)return"";const H=300,lo=Math.min(e.swing,e.big),hi=Math.max(e.swing,e.big),y=p=>H-34-(p-lo)/(hi-lo)*(H-64),R0=132,x1=W-R0,L=(p,c,t,b,dy)=>`<line x1="8" x2="${x1}" y1="${y(p)}" y2="${y(p)}" stroke="${c}" stroke-dasharray="${b?"":"5 4"}" stroke-width="${b?2:1.5}"/><text x="${x1+6}" y="${y(p)+(dy||0)+4}" style="fill:${c}">${t} ${(+p).toFixed(p%.01>.001&&p%.01<.009?3:2)}</text>`;
+ const pts=[[.03,.55],[.12,1],[.2,.62],[.27,.74],[.36,.02],[.44,.27],[.52,.105],[.62,.4],[.7,.3],[.86,.625]].map(([a,b])=>[8+a*(x1-8),H-34-b*(H-64)]);
+ return `<svg class="gsvg" width="${W}" height="${H}" role="img" aria-label="Kairi plan example"><polyline points="${pts.map(p=>p.join(",")).join(" ")}" fill="none" stroke="var(--text-3)" stroke-width="2"/>
+ ${L(e.big,"var(--text-2)","Big swing",0)}${L(e.target,"var(--good)","Target",1)}${L(e.entry,"var(--pos)","Entry",1,-5)}${L(e.stop,"var(--neg)","Stop",1,9)}
+ <line x1="${x1-14}" x2="${x1-14}" y1="${y(e.swing)}" y2="${y(e.target)}" stroke="var(--good)" stroke-width="2"/><text x="${x1-22}" y="${(y(e.swing)+y(e.target))/2}" text-anchor="end" style="fill:var(--good);font-weight:500;paint-order:stroke;stroke:var(--paper);stroke-width:6px">62.5%</text>
+ <text x="8" y="${H-8}">The price line is only a drawing. The levels are real.</text></svg>`}
+function learnTop(){const L=D.learn;if(!L)return"";const n=k=>L.steps.filter(x=>x.s===k).length,rdy=L.steps.filter(x=>/^Ready\.$/.test(x.bot)).length,part=L.steps.filter(x=>/^(Mostly|Partly) ready/.test(x.bot)).length;
+ return `<div class="paper"><h3>What we learned about Kairi</h3><p class="sub">To build our own bot, we must be able to copy each step</p>
+ <div class="kpi"><div class="val">${rdy} <span style="font-size:15px;color:var(--text-2)">of ${L.steps.length} steps ready for our bot, ${part} partly</span></div><div class="bar"><i style="width:${100*rdy/L.steps.length}%;background:var(--pos)"></i></div><div class="foot"><span>${n("proven")} proven \u00b7 ${n("likely")} likely \u00b7 ${n("maybe")} not sure</span></div></div>
+ ${L.steps.map(x=>`<div class="rowl"><span class="badge ${(SURE[x.s]||["y"])[0]}">${(SURE[x.s]||["","?"])[1]}</span><div><b>${esc(x.n)}</b><p>${esc(x.rule)}</p></div></div>`).join("")}
+ <p style="margin:14px 0 0"><button class="picbtn" data-p="How Kairi works">See the proof and what is missing</button></p></div>
+ <h3 style="font-weight:500;margin:24px 0 12px">How our trades do</h3>`}
 function pLearning(){const T=D.trades,R=T.filter(t=>t.R!=="").map(t=>num(t.R));
  const bins=[["\u2264\u22121",v=>v<=-.9,"var(--neg)"],["\u22121\u20130",v=>v>-.9&&v<-.1,"var(--neg)"],["BE",v=>v>=-.1&&v<=.1,"var(--text-3)"],["0\u20131",v=>v>.1&&v<1,"var(--pos)"],["1\u20132",v=>v>=1&&v<2,"var(--pos)"],["2\u20133",v=>v>=2&&v<3,"var(--pos)"],["\u22653",v=>v>=3,"var(--pos)"]].map(([l,f,c])=>{const n=R.filter(f).length;return[l,n,`<b>${l}\u00d7 risk</b><br>${n} trade(s)`,c]});
  const sorted=T.slice().sort((a,b)=>t2d(a.close_time)-t2d(b.close_time));let s=0,ls=0;sorted.forEach(t=>{if(num(t.profit)<0){s++;ls=Math.max(ls,s)}else s=0});
@@ -283,6 +344,7 @@ function pLearning(){const T=D.trades,R=T.filter(t=>t.R!=="").map(t=>num(t.R));
  const tfDel=group(st,x=>x.timeframe,TFS).map(([k,a])=>{const v=a.filter(x=>x.ended==="vanished").length;return[k,100*v/a.length,`${v} of ${a.length}`,`<b>${k}</b><br>${v} of ${a.length} deleted`]});
  const late=st.filter(x=>x.drawn_late_candles!==""&&+x.drawn_late_candles>=2&&+x.drawn_late_candles<=30),lv=late.filter(x=>x.ended==="vanished").length;
  return `<div class="pagehead"><h2>What we're learning</h2><p>Patterns in the data so far. Small samples \u2014 nothing is filtered until about 100 finished arrows.</p></div>
+ ${learnTop()}
  <div class="grid g3">${kpi("Average win",fmt$(aw),"pos",null,`${wins.length} winning trades`)}${kpi("Average loss",fmt$(al),"neg",null,`${loss.length} losing trades`)}${kpi("Longest losing run",ls+" trades","",null,"losses in a row")}</div>
  <div class="grid g2 mt"><div class="paper"><h3>How trades ended</h3><p class="sub">In \u00d7 of what each trade risked (BE = break-even)</p>${ph(w=>vbars(bins,w))}<div class="concl">${R.filter(v=>v<=-.9).length} trades lost what they risked; ${R.filter(v=>v>=2).length} won 2\u00d7 or more. A few big wins pay for many small losses.</div></div>
   <div class="paper"><h3>Arrows Kairi deleted \u2014 by how late it drew them</h3><p class="sub">Candles between the arrow's candle and when it appeared</p>${ph(w=>hbars(lateRows,{fmt:pct,mono:1,left:110},w))}<div class="concl">Arrows drawn 2\u201330 candles late were deleted <b>${lv} of ${late.length}</b> times.</div></div>
@@ -295,7 +357,7 @@ function pICT(){const T=D.trades,tk={};(D.bias||[]).filter(b=>b.event==="entry")
  const now=last?last.higher_timeframes.split(";").map(s=>s.trim()).filter(Boolean).map(s=>{const m=s.match(/^(\w+): (.*)$/);return m?[m[1],m[2]]:null}).filter(Boolean):[];
  return `<div class="pagehead"><h2>ICT view</h2><p>Top-down bias and sessions (kill zones). More ICT items appear here as the bot starts recording them.</p></div>
  <div class="paper"><h3>Higher-timeframe picture right now</h3><p class="sub">From the bot's latest record (${esc(last?pkt(last.logged_at):"none yet")}) \u00b7 D1 \u2192 H4 \u2192 H1 \u2192 M30 \u2192 M15 \u2192 M5: the highest one with a live Kairi plan sets the bias</p>
-  <div class="biaslist">${now.map(([tf,v])=>{const dir=/ACTIVE BUY|WAITING BUY/.test(v)?"BUY":(/ACTIVE SELL|WAITING SELL/.test(v)?"SELL":"\u2013");const mode=/ACTIVE/.test(v)?"active":(/WAITING/.test(v)?"waiting":"no plan");return `<div><span style="color:var(--text-2);font-size:12px">${esc(tf)}</span><b class="${dir==="BUY"?"pos":(dir==="SELL"?"neg":"")}">${dir}</b><span style="font-size:12px;color:var(--text-2)">${mode}</span></div>`}).join("")||`<div class="empty">No bias record yet.</div>`}</div>
+  <div class="biaslist">${now.map(([tf,v])=>{const dir=/ACTIVE BUY|WAITING BUY/.test(v)?"BUY":(/ACTIVE SELL|WAITING SELL/.test(v)?"SELL":"\u2013");const cl=charts().find(c=>c.tf===tf),mode=(/no Kairi chart/.test(v)?"chart not open":(/ACTIVE/.test(v)?"active":(/WAITING/.test(v)?"waiting":"no plan")))+(cl&&cl.late?" \u00b7 may be old":"");return `<div><span style="color:var(--text-2);font-size:12px">${esc(tf)}</span><b class="${dir==="BUY"?"pos":(dir==="SELL"?"neg":"")}">${dir}</b><span style="font-size:12px;color:var(--text-2)">${mode}</span></div>`}).join("")||`<div class="empty">No bias record yet.</div>`}</div>
   ${last?`<div class="concl">Bias now: <b>${esc(last.bias==="none"?"none":last.bias+" (set by "+last.ruling_tf+")")}</b></div>`:""}</div>
  <div class="grid g2 mt"><div class="paper"><h3>Trading with or against the bias</h3><p class="sub">Trades opened from version 2.23 on</p>${ph(w=>hbars(bRows,{fmt:fmt$,left:120},w))}</div>
   <div class="paper"><h3>Sessions (kill zones)</h3><p class="sub">Your time in winter: Asian 6\u201310 am, London 12\u20133 pm, New York 5\u201310 pm</p>${ph(w=>hbars(sRows,{fmt:fmt$},w))}</div></div>`}
@@ -330,7 +392,8 @@ function pGuide(){const fin=(D.story||[]).filter(x=>x.ended&&!/still on|stopped/
 const DAY=864e5;
 function autoChecks(){const now=Date.now(),R=(D.runs||[]).map(x=>[+t2d(x.server_time),x.event]).filter(x=>x[0]),live=newest(),ageMin=live?(now-live)/6e4:1e9,H=(D.health||[]).slice(-1)[0],out=[];
  const add=(ok,name,txt)=>out.push([ok,name,txt]);
- add(ageMin<=15?"g":(ageMin<=45?"y":"r"),"Bot is running",live?`Last sign of life ${agoTxt(now-live)} ago.`+(ageMin>45?" If MT5 should be on, check the iMac.":""):"No sign of life yet.");
+ add(ageMin<=15?"g":(ageMin<=45||marketClosed(new Date())||officeOff(new Date())?"y":"r"),"Bot is running",live?`Last sign of life ${agoTxt(now-live)} ago.`+(ageMin>45?(marketClosed(new Date())?" The market is closed now.":(officeOff(new Date())?" The iMac is off outside office hours.":" MT5 should be on now: check the iMac.")):""):"No sign of life yet.");
+ const CH=charts();if(CH.length){const l=CH.filter(c=>c.late),o=CH.filter(c=>c.copies>1);add(l.length?"r":"g","Kairi charts on time",l.length?l.map(c=>`${c.tf} ${minTxt(c.min)} behind`).join(" \u00b7 "):"All charts are on time.");add(o.length?"y":"g","Old Kairi drawings",o.length?o.map(c=>`${c.tf}: ${c.copies-1}`).join(" \u00b7 ")+" old copies left. The bot removes them when it is sure.":"None left on the charts.")}
  const gaps=[];for(let i=1;i<R.length;i++){const g=(R[i][0]-R[i-1][0])/6e4;if(R[i][0]>now-7*DAY&&g>25&&g<240)gaps.push([R[i-1][0],R[i][0],g])}
  add(gaps.length?"y":"g","Stops during the day (last 7 days)",gaps.length?gaps.slice(-5).reverse().map(g=>{const k=new Date(g[0]+5*3600e3);return `${k.getUTCDate()} ${MON[k.getUTCMonth()]} ${pktD(g[0])} to ${pktD(g[1])}`}).join(" \u00b7 "):"None longer than 25 minutes.");
  const st={};(D.botprob||[]).forEach(x=>{const k=x.kind+"|"+x.timeframe+"|"+x.ticket;if(x.state==="STARTED")st[k]=x;if(x.state==="SOLVED")delete st[k]});const open=Object.values(st);
@@ -354,7 +417,7 @@ function pProblems(){const C=D.claude||{},P=C.problems||[],M=C.missing||[],{out}
  <div class="paper mt"><h3>Read from Kairi's pictures</h3><p class="sub">Claude reads the pictures when it checks the data. ${cmp.length?`In ${dif} of ${cmp.length} pictures the bot had written down a different text than Kairi showed.`:""}</p>${V.length?tb(["Time","Timeframe","Kairi's picture says","Next step","Major","Minor","Bot wrote","Picture"],V.slice(-15).reverse().map(x=>[esc(pkt(x.server_time)),`<span class="badge">${esc(x.timeframe)}</span>`,esc(x.status),esc(x.next),esc((x.major+" "+(x.major_bars?x.major_bars+" bars":"")).trim()),esc((x.minor+" "+(x.minor_bars?x.minor_bars+" bars":"")).trim()),x.bot_text?`<span class="${x.bot_vs_picture==="different"?"neg":""}">${esc(x.bot_text)}</span>`:"-",`<button class="picbtn" data-shot="${esc(x.picture)}">See</button>`])):`<div class="empty">No pictures read yet.</div>`}</div>
  <div class="grid g2 mt"><div class="paper"><h3>Found by the bot itself</h3><p class="sub">Newest first</p>${log.length?log.map(x=>item(x.state==="SOLVED"?["g","Solved"]:(x.state==="EVENT"?["y","Once"]:["r","Started"]),x.kind+(x.timeframe?" "+x.timeframe:""),x.what,pkt(x.logged_at)+(num(x.minutes)?" \u00b7 "+x.minutes+" min":""))).join(""):`<div class="empty">Nothing yet. Starts with bot version 2.28.</div>`}</div>
   <div class="paper"><h3>New things Kairi draws</h3><p class="sub">Never seen before by the bot</p>${neu.length?neu.map(x=>item(["y","New"],x.item,x.text,pkt(x.first_seen)+" \u00b7 "+x.timeframe)).join(""):`<div class="empty">Nothing new.</div>`}</div></div>`}
-const PAGES={Dashboard:["\u25a6",pDashboard],"Running trades":["\u25b6",pRunning],Trades:["\u2261",pTrades],Arrows:["\u2197",pArrows],"Arrow guide":["\u2139",pGuide],"What we're learning":["\u2605",pLearning],"ICT view":["\u25ce",pICT],Problems:["!",pProblems]};
+const PAGES={Dashboard:["\u25a6",pDashboard],"Running trades":["\u25b6",pRunning],Trades:["\u2261",pTrades],Arrows:["\u2197",pArrows],"Arrow guide":["\u2139",pGuide],"What we're learning":["\u2605",pLearning],"How Kairi works":["\u2699",pHow],"ICT view":["\u25ce",pICT],Problems:["!",pProblems]};
 
 const IMG={};   // chart pictures already loaded
 function loadPics(){document.querySelectorAll("img[data-img]").forEach(async i=>{const n=i.dataset.img;try{if(!IMG[n])IMG[n]=api("mt5/shots/"+n,true).then(async r=>{if(!r.ok)throw 0;return URL.createObjectURL(await r.blob())});i.src=await IMG[n]}catch(e){delete IMG[n];i.style.display="none"}})}
@@ -380,7 +443,7 @@ document.addEventListener("click",async e=>{const t=e.target;
  const row=t.closest("tr.r");if(row){const d=document.querySelector(`tr[data-det="${row.dataset.row}"]`);if(d)d.hidden=!d.hidden;return}
  if(!t.closest(".fmenu")){document.querySelectorAll(".fmenu").forEach(m=>m.remove());OPENMENU=null}});
 let QT=0;document.addEventListener("input",e=>{const q=e.target.closest("[data-dgq]");if(!q)return;const id=q.dataset.dgq;GS[id].q=q.value;GS[id].page=0;clearTimeout(QT);QT=setTimeout(()=>{const pos=q.selectionStart;render();const n=document.querySelector(`[data-dgq="${id}"]`);if(n){n.focus();n.setSelectionRange(pos,pos)}},250)});
-let RT=0;addEventListener("resize",()=>{clearTimeout(RT);RT=setTimeout(()=>{if(!document.getElementById("app").hidden)render()},200)});
+let RT=0,RW=innerWidth;addEventListener("resize",()=>{clearTimeout(RT);RT=setTimeout(()=>{if(innerWidth===RW)return;RW=innerWidth;if(!document.getElementById("app").hidden)redraw()},200)});   // only the width matters: on a phone the height changes while scrolling
 
 // ---------- start ----------
 async function tryKey(k){KEY=(k||"").trim();if(!KEY)return"Paste the key";
@@ -391,17 +454,18 @@ async function list(dir){const h={"Authorization":"Bearer "+KEY,"Accept":"applic
  const r=await fetch("https://api.github.com/repos/"+REPO+"/contents/"+dir,{headers:h,cache:"no-store"});if(r.status===304)return false;if(r.status===404){return false}if(!r.ok)throw r.status;
  const j=await r.json(),tag=r.headers.get("etag");j.forEach(f=>SHA[f.path]=f.sha);if(dir==="mt5")FILES=j.map(f=>f.name);return()=>{if(tag)ETAG[dir]=tag}}
 async function grab(path){if(!SHA[path])return false;if(GOT[path]===SHA[path])return false;const want=SHA[path],r=await api(path,true);if(!r.ok)throw r.status;const t=await r.text();GOT[path]=want;return t}
-const PARTS={trades:/^KairiTrades\.csv$/,signals:/^KairiSignals2\.csv$/,entries:/^KairiEntries\.csv$/,runs:/^KairiRuns\.csv$/,open:/^KairiOpen\.csv$/,story:/^KairiArrowStory_.*csv$/,bias:/^KairiBias_.*csv$/,botprob:/^KairiProblems\.csv$/,health:/^KairiHealth\.csv$/,neu:/^KairiNew\.csv$/},TXT={};
+const PARTS={trades:/^KairiTrades\.csv$/,signals:/^KairiSignals2\.csv$/,entries:/^KairiEntries\.csv$/,runs:/^KairiRuns\.csv$/,open:/^KairiOpen\.csv$/,story:/^KairiArrowStory_.*csv$/,bias:/^KairiBias_.*csv$/,botprob:/^KairiProblems\.csv$/,health:/^KairiHealth\.csv$/,neu:/^KairiNew\.csv$/,balance:/^KairiBalance\.csv$/,delay:/^KairiDelay_.*csv$/,watch:/^KairiPlanWatch\.csv$/,copies:/^KairiCopies\.csv$/},TXT={};
 async function getData(){let ch=false;const done=[await list("mt5"),await list("claude")];
- const jobs=[];Object.entries(PARTS).forEach(([k,re])=>{D[k]=D[k]||[];const fs=FILES.filter(f=>re.test(f));jobs.push(Promise.all(fs.map(async f=>{const t=await grab("mt5/"+f);if(t!==false){TXT[f]=parse(t);return true}return false})).then(x=>{if(x.some(Boolean)){D[k]=fs.map(f=>TXT[f]||[]).flat();ch=true}}))});
- jobs.push(grab("claude/problems.json").then(t=>{if(t!==false){D.claude=JSON.parse(t);ch=true}}),grab("claude/kairi_pictures.csv").then(t=>{if(t!==false){D.pics=parse(t);ch=true}}));
+ const jobs=[];Object.entries(PARTS).forEach(([k,re])=>{D[k]=D[k]||[];const fs=FILES.filter(f=>re.test(f));jobs.push(Promise.all(fs.map(async f=>{const t=await grab("mt5/"+f);if(t!==false){TXT[f]=parse(t);return true}return false})).then(x=>{if(x.some(Boolean)){D[k]=fs.map(f=>TXT[f]||[]).flat();if(k==="trades")fixTrades();ch=true}}))});
+ jobs.push(grab("claude/problems.json").then(t=>{if(t!==false){D.claude=JSON.parse(t);ch=true}}),grab("claude/learning.json").then(t=>{if(t!==false){D.learn=JSON.parse(t);ch=true}}),grab("claude/kairi_pictures.csv").then(t=>{if(t!==false){D.pics=parse(t);ch=true}}));
  const res=await Promise.allSettled(jobs),bad=res.find(x=>x.status==="rejected");if(!bad)done.forEach(f=>f&&f());   // the list counts as read only when every file came through
  CHECKED=new Date();D.loaded=CHECKED;if(bad&&!ch)throw bad.reason;return ch}
-const newest=()=>{const os=(D.open||[]).find(x=>x.what==="STATUS"),a=os?+t2d(os.updated)||0:0,lr=(D.runs||[]).slice(-1)[0],b=lr?+t2d(lr.server_time)||0:0;return Math.max(a,b)};
+const newest=()=>{const os=(D.open||[]).find(x=>x.what==="STATUS"),a=os?+t2d(os.updated)||0:0,lr=(D.runs||[]).slice(-1)[0],b=lr?+t2d(lr.server_time)||0:0,l=lr&&lr.local_time?(+t2d(lr.local_time)||0)-5*3600e3:0;return Math.max(a,b,l<=Date.now()+6e4?l:0)};
 function tick(){const n=new Date(),k=new Date(+n+5*3600e3),hb=newest(),age=hb?(n-hb)/6e4:1e9,q=i=>document.getElementById(i);
  q("clock").textContent=k.getUTCDate()+" "+MON[k.getUTCMonth()]+" "+pktD(n,true);
- q("livedot").style.background="var("+(FAILS>2||age>45?"--critical":(age>15?"--warning":"--good"))+")";
- q("upd").textContent=FAILS>2?"No connection to GitHub, trying again":(!hb?"No data from the bot yet":(age<=45?"Data updated "+agoTxt(n-hb)+" ago":"Bot not seen for "+agoTxt(n-hb)+", check MT5"));
+ const lr=(D.runs||[]).slice(-1)[0],off=lr&&lr.event==="STOPPED",mc=marketClosed(n),oo=officeOff(n),lc=charts().filter(c=>c.late).length,bad=FAILS>2||(age>45&&!mc&&!oo),grey=!bad&&age>45,warn=!bad&&!grey&&(age>15||lc>0);
+ q("livedot").style.background="var("+(bad?"--critical":(grey?"--text-3":(warn?"--warning":"--good")))+")";
+ q("upd").textContent=FAILS>2?"No connection to GitHub, trying again":(!hb?"No data from the bot yet":(grey?(mc?"Market closed":(off?"MT5 is closed":"iMac off, outside office hours"))+". Last data "+agoTxt(n-hb)+" ago":(bad?"Bot not seen for "+agoTxt(n-hb)+", check MT5":(age>15?"No new data for "+agoTxt(n-hb):"Data updated "+agoTxt(n-hb)+" ago")+(lc?" \u00b7 "+lc+" Kairi chart"+(lc>1?"s":"")+" late":""))));
  q("upd").title="Clock: Pakistan time. Page last checked "+pktD(CHECKED,true);
  document.querySelectorAll("[data-age]").forEach(e=>{const d=t2d(e.dataset.age);if(d)e.textContent=agoTxt(n-d)})}
 // the page, filters, search and scroll stay; not while a menu, picture or search box is in use (then at the next change)
@@ -409,7 +473,9 @@ let DIRTY=false;
 async function refresh(){if(document.hidden||!KEY||BUSY)return;BUSY=true;
  try{if(await getData())DIRTY=true;FAILS=0}catch(e){FAILS++}finally{BUSY=false}
  tick();if(!DIRTY||!document.getElementById("shot").hidden||document.querySelector(".fmenu")||(document.activeElement&&document.activeElement.matches("input")))return;DIRTY=false;
- const open=[...document.querySelectorAll("tr[data-det]:not([hidden])")].map(x=>x.dataset.det),y=scrollY,b=[...document.querySelectorAll("#view .dg")].map(x=>[x.scrollLeft,x.scrollTop]);
+ redraw()}
+// draw the page again and keep the opened rows and the scroll position
+function redraw(){const open=[...document.querySelectorAll("tr[data-det]:not([hidden])")].map(x=>x.dataset.det),y=scrollY,b=[...document.querySelectorAll("#view .dg")].map(x=>[x.scrollLeft,x.scrollTop]);
  render();tick();open.forEach(k=>{const d=document.querySelector(`tr[data-det="${k}"]`);if(d)d.hidden=false});document.querySelectorAll("#view .dg").forEach((x,i)=>{if(b[i]){x.scrollLeft=b[i][0];x.scrollTop=b[i][1]}});scrollTo(0,y)}
 function autoRefresh(){setInterval(refresh,20e3);setInterval(tick,1e3);document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh()})}
 async function load(){try{await getData()}catch(e){FAILS=3}
