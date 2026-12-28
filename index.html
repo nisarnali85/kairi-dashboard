@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-RnOagRWOcbq9ECNtCe8bOESYWXZdN9B8dRtfOZOsBc4='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src blob: data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-WIIfoIJUQLUEscGr8p0CmCQfOVnbbMhxtLpoPAaSA7g='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src blob: data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kairi auto-trader</title>
@@ -170,7 +170,7 @@ const pctOf=tr=>{const rs=cash().filter(x=>D.trades.some(t=>+t2d(t.close_time)<+
   const b0=k?num(r.balance_now)-add(all.filter(t=>+t2d(t.close_time)<=+t2d(r.logged_at))):startBal(),b=b0+add(all.filter(t=>+t2d(t.close_time)<f));if(b>0)sum+=100*add(g)/b}return sum};
 const slipped=t=>num(t.stop)<=0;
 // did the stop move to break-even? yes = the trade went 1x its risk into profit, or its stop closed it without a loss
-const beTxt=t=>{const d=t.side==="BUY"?1:-1,stopWin=/stop/i.test(t.closed_by)&&d*(num(t.exit)-num(t.entry))>=0;if(stopWin||num(t.best_R)>=1)return"\u2713";return t.best_R===""||t.best_R===undefined?"?":"\u2717"};
+const beTxt=t=>{const d=t.side==="BUY"?1:-1,stopWin=/stop/i.test(t.closed_by)&&d*(num(t.exit)-num(t.entry))>=0;if(stopWin||num(t.best_R)>=1||num(t.R)>=1)return"\u2713";return t.best_R===""||t.best_R===undefined?"?":"\u2717"};
 // gold market: closed from Friday 22:00 to Sunday 23:00 UTC (winter; one hour earlier in summer), on 25 Dec and 1 Jan, and 22:00-23:00 every day
 function marketClosed(n){const y=n.getUTCFullYear(),dst=n>=nthSun(y,2,2,7)&&n<nthSun(y,10,1,6)?1:0,d=n.getUTCDay(),h=n.getUTCHours()+dst,md=(n.getUTCMonth()+1)*100+n.getUTCDate();return d===6||(d===5&&h>=22)||(d===0&&h<23)||h===22||md===1225||md===101}
 const officeOff=n=>{const k=new Date(+n+5*3600e3),h=k.getUTCHours();return k.getUTCDay()===0||k.getUTCDay()===6||h<13||h>=22};
@@ -319,6 +319,7 @@ function pHow(){const L=D.learn;if(!L)return`<div class="pagehead"><h2>How Kairi
  <div class="paper mt"><h3>Step by step</h3><p class="sub">What Kairi does, how sure we are, and whether our own bot can do it</p>${L.steps.map((x,i)=>`<div class="rowl"><span class="badge ${(SURE[x.s]||["y"])[0]}">${(SURE[x.s]||["","?"])[1]}</span><div><b>${i+1}. ${esc(x.n)}</b><p>${esc(x.rule)}</p><small>Proof: ${esc(x.proof)}</small><br><small>Our bot: ${esc(x.bot)}</small></div></div>`).join("")}</div>
  <div class="grid g2 mt"><div class="paper"><h3>Do Kairi's plans make money?</h3><p class="sub">Its plans alone, without our rules</p><p style="margin:0">${esc(L.result.text)}</p><div class="bar" style="background:var(--neg)"><i style="width:${100*L.result.won/(L.result.won+L.result.lost)}%;background:var(--pos)"></i></div><div class="foot" style="display:flex;justify-content:space-between;font-size:12px"><span class="pos">${L.result.won} reached the target</span><span class="neg">${L.result.lost} hit the stop</span></div></div>
  <div class="paper"><h3>After an opposite arrow</h3><p class="sub">Does Kairi keep its plan? Counted live by the bot from version 2.29</p>${kept.size+left.size?`<p style="margin:0">Kept in <b>${[...kept].filter(t=>!left.has(t)).length}</b> trades, changed or removed in <b>${left.size}</b>.</p>`:`<div class="empty">No case recorded yet.</div>`}</div></div>
+ ${(L.studies||[]).map(z=>`<div class="paper mt"><h3>${esc(z.t)}</h3><p class="sub">${esc(z.sub)}</p>${tableOf(z.head.map(esc),z.rows.map(r=>r.map(esc)))}<div class="concl">${esc(z.end)}</div></div>`).join("")}
  <div class="grid g2 mt"><div class="paper"><h3>What we do not know yet</h3><ul class="steps">${L.unknown.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div>
  <div class="paper"><h3>The way to our own bot</h3>${L.next.map(x=>`<div class="rowl"><span class="badge ${x.s==="done"?"g":(x.s==="next"?"b":"")}">${x.s==="done"?"Done":(x.s==="next"?"Next":"Later")}</span><div>${esc(x.t)}</div></div>`).join("")}</div></div>
  <p class="sub" style="color:var(--text-3)">Updated by Claude ${esc(pkt(L.updated))}, each time you ask to check the Kairi data.</p>`}
