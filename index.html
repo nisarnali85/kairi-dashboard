@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-vbS3xkI/A35LN3N6tYX8yFvEm3QDHpYt0+5PJ+Ys+gI='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src blob: data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/By/cfaOmePZOdS+vlJiNhNo1uDdKFcOfi/lRLcHE7s='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src blob: data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kairi auto-trader</title>
@@ -101,6 +101,7 @@ svg{display:block;max-width:100%;overflow:visible}
 .steps{margin:0;padding-left:20px}.steps li{margin:6px 0}.gimg{width:100%;aspect-ratio:16/9;object-fit:cover;object-position:left top;border-radius:8px;border:1px solid var(--line);background:var(--paper-2);cursor:zoom-in;display:block}.gcap{font-size:12px;color:var(--text-2);margin:6px 0 0}
 .gsvg text{fill:var(--text-2);font-size:12px}.gsvg .up{stroke:var(--pos);fill:none}.gsvg .dn{stroke:var(--neg);fill:none}.gsvg .bup{fill:var(--pos)}.gsvg .bdn{fill:var(--neg)}
 .biaslist{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.biaslist div{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.mb{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}.mb:last-child{border:0;padding-bottom:0}.mb span:last-child{white-space:nowrap}.mb b{font-weight:500}
 .rh{font-size:14px;font-weight:500;margin:18px 0 8px}
 .biaslist b{display:block;font-size:16px;font-weight:500;margin-top:2px}
 </style>
@@ -131,7 +132,7 @@ svg{display:block;max-width:100%;overflow:visible}
 // TRUE drawdown needs every minute's price of every open trade: measured by Claude, written in TRUE_DD.
 const REPO="nisarnali85/kairi-data";
 // Problems page: claude/problems.json and claude/kairi_pictures.csv in the same private repo, written by Claude.
-const TRUE_DD={value:"17.1%",measured:"24 Dec 2026",to:Date.UTC(2026,11,25)};
+const TRUE_DD={value:"17.1%",measured:"30 Dec 2026",to:Date.UTC(2026,11,30,11,58)};
 const TFS=["M1","M5","M15","M30","H1","H4","D1"],SES=["Asian","London","New York","Outside"];
 let KEY="",FILES=[],PAGE="Dashboard";const D={};
 
@@ -165,11 +166,23 @@ const balNow=()=>{const b=(D.balance||[]).slice(-1)[0];return b?num(b.balance_no
 // a balance change counts as a reset only when bot trades were closed before it
 const resetAt=()=>{const c=cash().filter(x=>D.trades.some(t=>+t2d(t.close_time)<+t2d(x.deal_time)));return c.length?t2d(c[c.length-1].deal_time):null};
 // balance before the first bot trade: from the bot's own "% of the balance" of one trade, minus every trade before it (trades before a balance change only)
-const startBal=()=>{const c=cash()[0]&&D.trades.some(t=>+t2d(t.close_time)<+t2d(cash()[0].deal_time))?+t2d(cash().find(x=>D.trades.some(t=>+t2d(t.close_time)<+t2d(x.deal_time))).deal_time):Infinity,T=D.trades.filter(t=>+t2d(t.close_time)<c),i=T.map((t,k)=>[Math.abs(num(t.pct_of_balance)),k]).slice(-10).sort((a,b)=>b[0]-a[0])[0];if(!i||i[0]<0.2)return 1120;const t=T[i[1]],before=100*num(t.profit)/num(t.pct_of_balance);return before-T.slice(0,i[1]).reduce((a,x)=>a+num(x.profit),0)};
+const startBal=()=>{const z=cash().find(x=>D.trades.some(t=>+t2d(t.close_time)<+t2d(x.deal_time))),c=z?+t2d(z.deal_time):Infinity,T=D.trades.filter(t=>+t2d(t.close_time)<c),i=T.map((t,k)=>[Math.abs(num(t.pct_of_balance)),k]).slice(-10).sort((a,b)=>b[0]-a[0])[0];if(!i||i[0]<0.2)return 1120;const t=T[i[1]],before=100*num(t.profit)/num(t.pct_of_balance);return before-T.slice(0,i[1]).reduce((a,x)=>a+num(x.profit),0)};
 // result of a group of trades in %: profit against the balance when the group starts. A balance change starts a new count; the parts are added.
 const pctOf=tr=>{const rs=cash().filter(x=>D.trades.some(t=>+t2d(t.close_time)<+t2d(x.deal_time))),cut=rs.map(x=>+t2d(x.deal_time)),seg=t=>cut.filter(c=>+t2d(t.close_time)>=c).length;let sum=0;
  for(let k=0;k<=cut.length;k++){const g=tr.filter(t=>seg(t)===k);if(!g.length)continue;const all=D.trades.filter(t=>seg(t)===k),f=Math.min(...g.map(t=>+t2d(t.close_time))),add=a=>a.reduce((x,t)=>x+num(t.profit),0),r=rs[k-1];
   const b0=k?num(r.balance_now)-add(all.filter(t=>+t2d(t.close_time)<=+t2d(r.logged_at))):startBal(),b=b0+add(all.filter(t=>+t2d(t.close_time)<f));if(b>0)sum+=100*add(g)/b}return sum};
+// money won, money lost, result of a group of trades
+const wl=a=>{const p=a.map(t=>num(t.profit)),w=p.filter(x=>x>0),l=p.filter(x=>x<=0),f=x=>x.reduce((a,b)=>a+b,0);return{w:f(w),l:f(l),nw:w.length,nl:l.length,net:f(p)}};
+const wlTxt=x=>`<span class="pos">won ${fmt$(x.w)}</span> \u00b7 <span class="neg">lost ${fmt$(-Math.abs(x.l))}</span>`;
+// from the balance after the last reset to the balance now, line by line. What the bot's list does not explain gets its own line.
+function myBalance(rs){const ac=account();if(!ac||!rs)return"";const r=(D.balance||[]).find(x=>x.deal_time&&+t2d(x.deal_time)===+rs),T=D.trades.filter(t=>+t2d(t.close_time)>=+rs);if(!r)return"";
+ const x=wl(T),b0=Math.round(num(r.balance_now)-T.filter(t=>+t2d(t.close_time)<=+t2d(r.logged_at)).reduce((a,t)=>a+num(t.profit),0)),rest=ac.b-b0-x.net,O=(D.open||[]).filter(o=>o.what==="OPEN"),op=ac.e-ac.b,L=[];
+ const m=v=>`<b class="${pc(v)}">${fmt$(v)}</b>`,tr=n=>n+" trade"+(n===1?"":"s");
+ L.push([`Balance after the reset on ${esc(pktDay(rs))}`,`<b>${usd(b0)}</b>`],[`Won: ${tr(x.nw)}`,m(x.w)],[`Lost: ${tr(x.nl)}`,m(-Math.abs(x.l))]);
+ if(Math.abs(rest)>=.005)L.push(["Not in the bot's list: trades from outside the bot, and fees of open trades",m(rest)]);
+ L.push(["<b>Balance now</b>",`<b>${usd(ac.b)}</b>`]);
+ if(O.length||Math.abs(op)>=.005)L.push([`Open now: ${tr(O.length)}`,m(op)],["<b>With the open trades</b>",`<b>${usd(ac.e)}</b>`]);
+ return`<div class="paper mt"><h3>My balance</h3><p class="sub">From the reset to now</p>${L.map(([n,v])=>`<div class="mb"><span>${n}</span><span>${v}</span></div>`).join("")}</div>`}
 const slipped=t=>num(t.stop)<=0;
 // did the stop move to break-even? yes = the trade went 1x its risk into profit, or its stop closed it without a loss
 const beTxt=t=>{const d=t.side==="BUY"?1:-1,stopWin=/stop/i.test(t.closed_by)&&d*(num(t.exit)-num(t.entry))>=0;if(stopWin||num(t.best_R)>=1||num(t.R)>=1)return"\u2713";return t.best_R===""||t.best_R===undefined?"?":"\u2717"};
@@ -198,9 +211,10 @@ const lenTxt=s=>s<120?s+" sec":(s<7200?Math.round(s/60)+" min":Math.floor(s/3600
 function redrawCard(){const L=(D.learn||{}).redraw,A=(D.redraw||[]).filter(x=>x.event==="GONE"||x.event==="BACK"),S=(D.redraw||[]).filter(x=>x.event==="SAVED");let h=`<div class="paper mt"><h3>Arrows that disappear and come back</h3><p class="sub">Kairi sometimes deletes an arrow and draws the same one again. The bot waits 2 minutes before it believes an arrow is gone (from version 2.30).</p>`;
  const head=["Chart","Disappeared","Came back","Back within 2 min","Did not come back","Longest time away"];
  if(A.length){const key=x=>[x.timeframe,x.type,x.side,x.candle_time,x.gone_at].join("|"),back={};A.forEach(x=>{if(x.event==="BACK")back[key(x)]=num(x.seconds_gone)});const G=A.filter(x=>x.event==="GONE").map(x=>Object.assign({},x,{s:back[key(x)]}));
+  const at={};G.forEach(x=>(at[x.timeframe+x.gone_at]=at[x.timeframe+x.gone_at]||[]).push(x));const W=Object.values(at).filter(a=>a.length>1&&a.every(x=>x.s!==undefined)),one=G.filter(x=>!W.some(a=>a.includes(x)));
   const row=(n,a)=>{const b=a.filter(x=>x.s!==undefined);return[`<b>${n}</b>`,a.length,b.length,b.filter(x=>x.s<=120).length,a.length-b.length,b.length?lenTxt(Math.max(...b.map(x=>x.s))):"\u2013"]};
-  h+=`<h4 class="rh">Measured live by the bot</h4>`+tableOf(head,[...group(G,x=>x.timeframe,TFS).map(([k,a])=>row(k,a)),row("All",G)])+`<div class="concl">The 2-minute wait saved an order or arrow <b>${S.length}</b> time${S.length===1?"":"s"}${S.length?`. Last: ${esc(S[S.length-1].timeframe)}, ${esc(pkt(S[S.length-1].logged_at))}, ${esc(S[S.length-1].note)}`:""}.</div>`
-   +`<h4 class="rh">Latest cases</h4>`+tableOf(["Disappeared","Chart","Arrow","What happened"],G.slice(-10).reverse().map(x=>[esc(pkt(x.gone_at)),esc(x.timeframe),esc(x.type+" "+x.side),x.s===undefined?`<span class="no">Not back so far</span>`:`<span class="ok">Back after ${lenTxt(x.s)}</span>`]))}
+  h+=`<h4 class="rh">Measured live by the bot</h4>`+tableOf(head,[...group(one,x=>x.timeframe,TFS).map(([k,a])=>row(k,a)),row("All",one)])+`<div class="concl">${W.length?`Not counted above: <b>${W.length}</b> time${W.length===1?"":"s"} Kairi drew a whole chart again. All its arrows were gone for at most ${lenTxt(Math.max(...W.flat().map(x=>x.s)))} and all came back.<br>`:""}The 2-minute wait saved an order or arrow <b>${S.length}</b> time${S.length===1?"":"s"}${S.length?`. Last: ${esc(S[S.length-1].timeframe)}, ${esc(pkt(S[S.length-1].logged_at))}, ${esc(S[S.length-1].note)}`:""}.</div>`
+   +`<h4 class="rh">Latest cases</h4>`+tableOf(["Disappeared","Chart","Arrow","What happened"],one.slice(-10).reverse().map(x=>[esc(pkt(x.gone_at)),esc(x.timeframe),esc(x.type+" "+x.side),x.s===undefined?`<span class="no">Not back so far</span>`:`<span class="ok">Back after ${lenTxt(x.s)}</span>`]))}
  else h+=`<div class="concl" style="margin:0 0 12px">Exact times, and how often the 2-minute wait saved an order, start with bot version 2.30.</div>`;
  if(L)h+=`<h4 class="rh">${esc(L.title)}</h4>`+tableOf(head,L.rows.map(r=>r.map((c,i)=>i?esc(c):`<b>${esc(c)}</b>`)))+`<div class="concl">${esc(L.end)}</div>`+(A.length?"":`<h4 class="rh">Latest cases that came back</h4>`+tableOf(["Disappeared","Chart","Arrow","What happened"],L.cases.map(c=>[esc(pkt(c[0])),esc(c[1]),esc(c[2]),`<span class="ok">${esc(c[3])}</span>`])));
  return h+`</div>`}
@@ -267,19 +281,20 @@ function saveGS(id){try{const s=GS[id];localStorage.setItem("dg_"+id,JSON.string
 function kpi(lab,val,cls,prog,foot,met){return `<div class="paper kpi"><div class="lab">${lab}</div><div class="val ${cls||""}">${val}</div>${prog!=null?`<div class="bar"><i style="width:${Math.max(2,Math.min(100,prog))}%;background:${met?"var(--good)":"var(--critical)"}"></i></div>`:""}<div class="foot"><span>${foot}</span>${met!=null?`<span class="${met?"ok":"no"}">${met?"\u2713 met":"\u2717 not yet"}</span>`:""}</div></div>`}
 // drawdown per month needs Claude's measurement (TRUE 1-minute): only the whole-period figure exists so far
 function monthTable(T){const g=group(T.slice().sort((a,b)=>t2d(a.close_time)-t2d(b.close_time)),t=>{const d=t2d(t.close_time);return MON[d.getUTCMonth()]+" "+d.getUTCFullYear()}),mk=(ok,x)=>`<span class="${ok?"ok":"no"}">${ok?"\u2713":"\u2717"} ${x}</span>`,dd=parseFloat(TRUE_DD.value),tot=pctOf(T.filter(t=>+t2d(t.close_time)<TRUE_DD.to));
- return tableOf(["Month","Trades (goal 25)","Won","Result","In % (goal 10%)"],g.map(([k,a])=>{const x=stats(a),p=pctOf(a);return[`<b>${k}</b>`,mk(x.n>=25,x.n),`${x.w} (${x.wr.toFixed(0)}%)`,`<b class="${pc(x.net)}">${fmt$(x.net)}</b>`,mk(p>=10,p.toFixed(1)+"%")]}))+`<div class="concl">Biggest drop so far (goal 15% or less): ${mk(dd<=15,TRUE_DD.value)}. Result \u00f7 drop (goal 0.667 or more): ${mk(tot/dd>=.667,(tot/dd).toFixed(2))}. Both measured up to ${TRUE_DD.measured}, the drop on every minute.</div>`}
+ return tableOf(["Month","Trades (goal 25)","Won","Money won","Money lost","Result","In % (goal 10%)"],g.map(([k,a])=>{const x=stats(a),p=pctOf(a),y=wl(a);return[`<b>${k}</b>`,mk(x.n>=25,x.n),`${x.w} (${x.wr.toFixed(0)}%)`,`<span class="pos">${fmt$(y.w)}</span>`,`<span class="neg">${fmt$(-Math.abs(y.l))}</span>`,`<b class="${pc(x.net)}">${fmt$(x.net)}</b>`,mk(p>=10,p.toFixed(1)+"%")]}))+`<div class="concl">Biggest drop so far (goal 15% or less): ${mk(dd<=15,TRUE_DD.value)}. Result \u00f7 drop (goal 0.667 or more): ${mk(tot/dd>=.667,(tot/dd).toFixed(2))}. Both measured up to ${TRUE_DD.measured}, the drop on every minute.</div>`}
 const tableOf=(h,rows)=>`<div class="dg"><table><thead><tr>${h.map(x=>`<th style="padding:12px">${x}</th>`).join("")}</tr></thead><tbody>${rows.map(c=>`<tr>${c.map(x=>`<td>${x}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
-function pDashboard(){const T=D.trades,m=T.filter(t=>isMonth(t.close_time)),ms=stats(m),mp=pctOf(m),rs=resetAt(),nT=rs?T.filter(t=>+t2d(t.open_time)>=+rs):[],ns=stats(nT);
+function pDashboard(){const T=D.trades,m=T.filter(t=>isMonth(t.close_time)),ms=stats(m),mp=pctOf(m),rs=resetAt(),nT=rs?T.filter(t=>+t2d(t.close_time)>=+rs):[],ns=stats(nT);
  const tfs=group(T,t=>t.timeframe,TFS).map(([k,ts])=>[k,stats(ts)]);const best=tfs.slice().sort((a,b)=>b[1].net-a[1].net);
  const tfRows=tfs.map(([k,x])=>[k,x.net,`${x.n} trades \u00b7 ${x.wr.toFixed(0)}% won`,`<b>${k}</b><br>${x.n} trades, ${x.w} won<br>Net ${fmt$(x.net)}`]);
  const pf=ms.pf===Infinity?"\u221e":ms.pf.toFixed(2);
  return `<div class="pagehead"><h2>Dashboard</h2><p>The important numbers only. Details are on the other pages.</p></div>
- ${rs?`<div class="concl" style="margin:0 0 16px">The balance was changed on <b>${esc(pktDay(rs))}</b>. Since then: <b>${ns.n}</b> trades, <b class="${pc(ns.net)}">${fmt$(ns.net)}</b> (${pctOf(nT).toFixed(1)}%). Older trades stay in the lists as history.</div>`:""}
- <div class="grid g5">${kpi("Profit this month",fmt$(ms.net),pc(ms.net),100*mp/10,`${mp.toFixed(1)}% \u00b7 goal 10%`,mp>=10)}
+ <div class="grid g3">${rs?kpi("Profit since the reset",fmt$(ns.net),pc(ns.net),null,`${wlTxt(wl(nT))}<br>${pctOf(nT).toFixed(1)}% \u00b7 ${ns.n} trades since ${esc(pktDay(rs))}`):""}
+  ${kpi("Profit this month",fmt$(ms.net),pc(ms.net),100*mp/10,`${wlTxt(wl(m))}<br>${mp.toFixed(1)}% \u00b7 goal 10%${rs&&isMonth(D.balance.find(x=>x.deal_time&&+t2d(x.deal_time)===+rs).deal_time)?"<br>includes trades before the reset":""}`,mp>=10)}
   ${kpi("Trades this month",ms.n,"",100*ms.n/25,"goal 25",ms.n>=25)}
   ${kpi("Trades won",ms.wr.toFixed(0)+"%","",null,`${ms.w} of ${ms.n} this month`)}
   ${kpi("Profit factor",pf,ms.pf>=1.5?"ok":(ms.pf<1?"no":""),null,"money won \u00f7 money lost \u00b7 above 1.5 = good")}
-  ${kpi("Biggest drop",TRUE_DD.value,"",null,`goal 15% or less \u00b7 measured ${TRUE_DD.measured}`)}</div>
+  ${kpi("Biggest drop",TRUE_DD.value,"",null,`goal 15% or less \u00b7 measured to ${TRUE_DD.measured}`)}</div>
+ ${myBalance(rs)}
  <div class="paper mt plain">This month the bot made <b class="${pc(ms.net)}">${fmt$(ms.net)}</b> (${mp.toFixed(1)}%) from ${ms.n} trades. ${best.length?`Best timeframe so far: <b>${best[0][0]}</b> (${fmt$(best[0][1].net)}); weakest: <b>${best[best.length-1][0]}</b> (${fmt$(best[best.length-1][1].net)}).`:""}</div>
  <div class="paper mt"><h3>Account growth</h3><p class="sub">All bot trades added up \u00b7 line up = making money, dip = losing run</p>${ph(w=>equity(T,w))}</div>
  <div class="paper mt"><h3>Month by month</h3><p class="sub">Against our four goals</p>${monthTable(T)}</div>
